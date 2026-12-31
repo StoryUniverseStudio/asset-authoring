@@ -53,5 +53,6 @@ This was made with AI assistance, using **Claude Opus 5.6** by [Anthropic](https
 
 ## Versions
 
+- **1.2.0:** scripts for LED display and Alarm clock
 - **1.1.0:** scripts for Mirror glass and Mirror pane
 - **1.0.0:** first release. The scripts came from the assets' own repositories, and each one was checked to make the same Blender file as before
