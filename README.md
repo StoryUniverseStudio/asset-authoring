@@ -28,6 +28,7 @@ This writes `mug/Mug.blend`. `--library` is the folder where the repositories si
 | `shapes.py` | Short names for making shapes, which the models share |
 | `shades.py` | Short names for making materials |
 | `library.py` | Links things from the other repositories |
+| `human/` | What the parts of a person share. [Read this first](human/README.md) to build one |
 | `<asset>/make.py` | One design. The folder has the same name as the asset's repository |
 
 `leather-tooled` and `survey-map` also have scripts that draw their pictures.
@@ -53,6 +54,7 @@ This was made with AI assistance, using **Claude Opus 5.6** by [Anthropic](https
 
 ## Versions
 
+- **1.3.0:** scripts for the twelve parts of Human head, with what they share in `human`. The body, teeth and tongue need MakeHuman's CC0 files
 - **1.2.0:** scripts for LED display and Alarm clock
 - **1.1.0:** scripts for Mirror glass and Mirror pane
 - **1.0.0:** first release. The scripts came from the assets' own repositories, and each one was checked to make the same Blender file as before

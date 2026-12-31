@@ -1,0 +1,10 @@
+"""Writes the hm08-fit specification from MakeHuman's CC0 files. It needs MAKEHUMAN, as human/README.md says.
+
+    python3 specification.py ../../human-body/specification/hm08-fit-1.json
+"""
+import sys, os, json, hashlib, collections
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); sys.dont_write_bytecode = True; from human import mh
+F = mh.obj('3dobjs/base.obj')[2]; S = json.loads(mh.text('rigs/default.mhskel')); G = collections.defaultdict(set); [G[g].update(v) for g, v, _ in F]
+runs = lambda ids: (lambda s: [[a, b] for a, b in s])([(r[0], r[-1]) for r in (lambda q: [q[i:j] for i, j in zip([0] + [k for k in range(1, len(q)) if q[k] != q[k - 1] + 1], [k for k in range(1, len(q)) if q[k] != q[k - 1] + 1] + [len(q)])])(sorted(ids))])
+out = {'name': 'hm08-fit', 'version': 1, 'license': 'CC0-1.0', 'about': "The surface that clothes and rigs are fitted to. MakeHuman's hm08 base mesh, in the shape of one person, before posing, smoothing or cutting", 'units': 'm', 'up': '+Z', 'front': '-Y', 'floor': 'z = 0, to within 2 mm', 'pose': "hm08's own rest pose", 'numbering': 'from 0', 'points': 19158, 'skin_points': [0, 13379], 'helper_points': [13380, 19157], 'faces': len(F), 'skin_faces': sum(g == 'body' for g, _, _ in F), 'faces_sha256': hashlib.sha256(json.dumps([f[1] for f in F], separators=(',', ':')).encode()).hexdigest(), 'follows': ['person', 'build', 'face settings'], 'ignores': ['expressions', 'speech', 'blinking', 'gaze', 'detail'], 'groups': {g: runs(v) for g, v in G.items() if not g.startswith('joint')}, 'joints': {'about': 'Each joint is the average of these points', 'bones': {b: {'head': S['joints'][v['head']], 'tail': S['joints'][v['tail']], 'parent': v['parent']} for b, v in S['bones'].items()}}, 'credits': 'MakeHuman base mesh and default skeleton, CC0. (c) 2020 Data Collection AB, Joel Palmius, Jonas Hauquier'}
+out['groups'].pop('helper-genital', None); json.dump(out, open(sys.argv[-1], 'w'), indent=1); print('SPEC', len(out['joints']['bones']), 'bones', out['faces'], out['skin_faces'], list(out['groups']))

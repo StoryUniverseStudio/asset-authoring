@@ -37,6 +37,7 @@ It has no command line, no saving and no file paths. `build.py` does all of that
 
 ## Things to know
 
+- `human` isn't an asset. It holds what the parts of a person share, and its [README](human/README.md) says what to download first. The other shared files don't use it.
 - `PlainNodes` in `shapes.py` is for our first models. It repeats sums that `Nodes` only does once. Use `Nodes` for anything new.
 - Blender 5.3 sets modifier inputs with `modifier.properties.inputs`. `setin` in `shapes.py` does this by name.
 - Pictures stay in the repository they belong to. `build.py` corrects their paths, wherever the file is saved.
