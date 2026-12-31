@@ -1,0 +1,68 @@
+"""Builds the Saddlebag node group: one leather bag with a flap."""
+import math
+from shapes import group, join, new, PlainNodes, swap
+
+NAME = 'Saddlebag'
+MATERIALS = {'Leather': ((.12, .055, .027), 0, .5), 'Thread': ((.6, .52, .4), 0, .9)}   # socket: (base colour, metallic, roughness), plain placeholders only
+
+
+# A bag hangs from its origin, the middle of the fold at the top of its back: X across, Y away from the horse, Z up. v is the distance down from the fold.
+FLANGE, ROUND, GAP = .010, 3.4, .0012   # the sewn edge that stands out round the bag, how square its bottom corners are, and the space under the flap
+
+
+def build():
+    g, I, S = group('Saddlebag')
+    parts = S(None, 'Part', 'Menu', tip='All of it, or one part, so that each can be its own object')
+    p = I.new_panel('Size'); S(p, 'Width', 'Float', .305, .06, 1, 'DISTANCE'); S(p, 'Height', 'Float', .28, .06, 1, 'DISTANCE', 'From the fold to the bottom'); S(p, 'Depth', 'Float', .10, .02, .5, 'DISTANCE', 'Width of the strip round the sides, so how deep it is when full'); S(p, 'Flap length', 'Float', .165, .03, .8, 'DISTANCE', 'How far the flap hangs down the front'); S(p, 'Flap corners', 'Float', .5, 0, 1, 'FACTOR', '0 is almost square, 1 is a half-round flap'); S(p, 'Leather thickness', 'Float', .003, .001, .01, 'DISTANCE')
+    p = I.new_panel('Shape'); S(p, 'Fullness', 'Float', .8, 0, 1, 'FACTOR', '0 is empty and flat, 1 is packed tight'); S(p, 'Open', 'Float', 0., 0, 1, 'FACTOR', '0 is closed. 1 stands the flap straight up, in line with the back'); S(p, 'Flap curl', 'Float', 0., -3, 3, 'ANGLE', 'Bends the flap when it is open. Below 0 bends it back, away from the mouth'); S(p, 'Curve', 'Float', 0., 0, 1.5, 'ANGLE', 'Bends the bag round the side of a horse')
+    p = I.new_panel('Sewing'); S(p, 'Stitch', 'Float', .0055, .002, .03, 'DISTANCE', 'From one stitch to the next')
+    p = I.new_panel('Wear'); S(p, 'Seed', 'Int', 1, 0, 100000, tip='A different bag for each number'); S(p, 'Creases', 'Float', .5, 0, 1, 'FACTOR', 'Wrinkles, lumps and edges that are no longer straight'); S(p, 'Edge wear', 'Float', .5, 0, 1, 'FACTOR'); S(p, 'Dirt', 'Float', .4, 0, 1, 'FACTOR')
+    p = I.new_panel('Materials'); S(p, 'Leather', 'Material'); S(p, 'Thread', 'Material')
+    menu = S(None, 'Detail', 'Menu', tip='Hero for close-ups, Standard for a few metres away, Background for filling a scene')
+    q = PlainNodes(g); gi, m, add, mul, sub, div, mn, mx, cl, ease, pick, noise = q.gi, q.m, q.add, q.mul, q.sub, q.div, q.mn, q.mx, q.cl, q.ease, q.pick, q.noise; lvl = q.choose('Detail', ('Hero', 'Standard', 'Background')); close = q.lt(lvl, 1.5); which = q.choose('Part', ('Whole', 'Pouch', 'Flap')); pos = q.sep(q.N('GeometryNodeInputPosition').outputs[0]); sin, cos = (lambda v: m('SINE', v)), (lambda v: m('COSINE', v)); sg = lambda v: m('SIGN', v)
+    hw, H, D, T, F, mess = mul(gi['Width'], .5), gi['Height'], gi['Depth'], gi['Leather thickness'], gi['Fullness'], gi['Creases']; cell = pick(lvl, .0018, .0075, .030); fc = add(9., mul(gi['Flap corners'], -7.)); rim_ = mn(FLANGE, mul(hw, .2))
+    def count(n, size): return add(1., mx(m('ROUND', div(size, cell)), n))
+    def square(X, Y, n):   # rounds the corners of the half where Y is below 0, and gives how near the edge each point is
+        low = q.lt(Y, 0.); big = mx(q.ab(X), q.ab(Y)); far = q.pw(add(q.pw(q.ab(X), n), q.pw(q.ab(Y), n), 1e-9), div(1., n)); f = q.sw(low, 1., div(big, far)); return mul(X, f), mul(Y, f), q.sw(low, q.ab(X), big)
+    # how far out the front is, for any place on it. The flap uses the same sums, so it lies on the front
+    def deep(v): return mul(D, add(.20, mul(F, .80)), add(.56, mul(ease(div(v, H), 0., .6), .44)))
+    def front(x, v):
+        X, Y = div(x, hw), sub(1., mul(div(v, H), 2.)); a = q.ab(X); low = mn(Y, 0.); rho = mn(q.pw(add(q.pw(a, ROUND), q.pw(mul(low, -1.), ROUND), 1e-9), 1. / ROUND), 1.); rho = cl(div(rho, sub(1., div(rim_, mn(hw, mul(H, .5)))))); full = sub(1., q.pw(rho, 2.6)); part = ease(div(v, H), 0., .55); flat = (x, v, 0.)
+        puff = mul(D, full, add(.22, mul(part, .78)), sub(mul(F, F, .66), mul(sub(1., F), .16))); lumps = mul(noise(flat, 9., 1.5, 3.), D, full, mess, .17); folds = mul(sub(1., q.pw(sub(1., q.ab(noise((x, mul(v, 1.8), 0.), 11., 2., 9.))), 5.)), full, mess, .0060)
+        return add(T, deep(v), puff, lumps, folds, mul(mx(sub(a, 1.), 0.), hw, -.55))
+    # the finishing touches that every piece shares: soft edges that wander, then the bend round the horse
+    def hang(geo):
+        x, y, z = pos; flat = (x, z, 0.); dx, dz = mul(noise(flat, 5., 1.5, 21.), mess, .0080), sub(mul(noise(flat, 6., 1.5, 23.), mess, .0070), mul(mess, .007, sub(1., q.pw(cl(q.ab(div(x, hw))), 2.)))); k = add(div(gi['Curve'], H), .004); b = mul(sub(0., add(z, dz)), k); r = add(1., mul(k, y)); return q.move(geo, q.xyz(add(mul(x, add(1., mul(F, .075, sub(ease(div(z, H), -.05, -.75), .35)))), dx), div(sub(mul(r, cos(b)), 1.), k), div(mul(r, sin(b), -1.), k)))
+    def dress(geo, mat, U, V, uo, **k):
+        geo = q.store(geo, 'UVMap', q.xyz(add(U, uo), V, 0.), 'FLOAT2', 'CORNER')
+        for name, v in dict(dict(cavity=0., wear=0., edge=0., grime=0., tone=0.), **k).items(): geo = q.store(geo, name, v if not isinstance(v, float) else add(mul(pos[0], 0.), v))
+        return q.paint(geo, mat)
+    def slab(lx, ly):   # a closed sheet with rounded edges: X and Y from -1 to 1, and t from 0 to 1 through it
+        c = q.N('GeometryNodeMeshCube'); c.inputs[0].default_value = (1., 1., 1.); q.L(count(6., lx), c.inputs[1]); q.L(count(6., ly), c.inputs[2]); q.L(pick(lvl, 5., 3., 2.), c.inputs[3]); X, Y = mul(pos[0], 2.), mul(pos[1], 2.); edge = mx(q.ab(X), q.ab(Y)); swell = mul(q.gt(edge, .9999), T, m('SQRT', mx(sub(1., mul(pos[2], pos[2], 3.99)), 0.)), .5); return c.outputs[0], X, Y, add(pos[2], .5), swell
+    flip = lambda geo: (lambda n: (q.L(geo, n.inputs[0]), n.outputs[0])[1])(q.N('GeometryNodeFlipFaces'))
+    grime = lambda flat, more: mul(gi['Dirt'], cl(add(mul(ease(noise(flat, 6., 5., 17.), -.4, .7), .5), more)))
+    # front
+    geo, X, Y, t, swell = slab(gi['Width'], H); X1, Y1, rho = square(X, Y, ROUND); geo, C = q.keep(geo, dict(x=mul(X1, add(hw, swell)), v=mul(sub(1., Y1), .5, H), t=t, rho=rho, s=swell)); x, v, t = C['x'], C['v'], C['t']; inset = mul(sub(1., C['rho']), mn(hw, mul(H, .5))); seam = mul(q.gauss(div(sub(inset, mul(rim_, .5)), .0012)), close); low = add(v, mul(C['s'], sub(mul(q.gt(v, mul(H, .5)), 2.), 1.))); rim = sub(1., ease(inset, .0005, .005)); top = sub(1., ease(v, .0005, .006)); flat = (x, v, 3.)
+    geo = q.move(geo, q.xyz(x, add(front(x, v), mul(t, T), mul(seam, sub(mul(t, 2.), 1.), -.0005)), mul(low, -1.))); belly = mul(q.gauss(div(sub(div(v, H), .68), .24)), sub(1., mul(C['rho'], C['rho'])))
+    front_ = flip(dress(geo, 'Leather', x, mul(v, -1.), 3., cavity=mul(seam, .7), edge=mx(rim, mul(top, .8)), wear=mul(gi['Edge wear'], cl(add(mul(rim, .7), mul(belly, .55), mul(ease(noise(flat, 9., 2., 5.), .1, .9), .35)))), grime=grime(flat, mul(ease(div(v, H), .55, 1.), .45)), tone=q.rnd(31)))
+    # the strip round the sides and bottom, with its edges turned out. It folds inwards when the bag isn't full
+    run = add(H, H, gi['Width']); wide = add(D, FLANGE * 2)
+    def outline(s):   # from the top of one side, round the bottom, to the top of the other. Gives a place and the direction outwards
+        X = cl(sub(div(sub(s, H), hw), 1.), -1., 1.); Y = add(-1., mul(div(add(mx(sub(H, s), 0.), mx(sub(s, add(H, gi['Width'])), 0.)), H), 2.)); X, Y, _ = square(X, Y, ROUND); a, b = div(mul(sg(X), q.pw(q.ab(X), ROUND - 1)), hw), div(mul(q.pw(mul(mn(Y, 0.), -1.), ROUND - 1), -2.), H); n = m('SQRT', add(mul(a, a), mul(b, b))); return mul(X, hw), mul(sub(1., Y), .5, H), div(a, n), div(b, n)
+    geo, X, Y, t, swell = slab(run, wide); geo, C = q.keep(geo, dict(s=mul(add(X, 1.), .5, run), w=Y, t=t)); s, w, t = C['s'], C['w'], C['t']; x, v, nx, nz = outline(s); fi = mul(sub(1., w), math.pi / 2); c, e = cos(fi), sin(fi); r = q.pw(add(q.pw(q.ab(c), 5.), q.pw(q.ab(e), 5.)), -.2); c, e = mul(c, r), mul(e, r); d = deep(v); half = mul(d, .5); h = mul(t, T); mid = ease(sub(1., q.ab(c)), .02, 1.); fold = mul(m('SQRT', mx(sub(mul(D, D), mul(d, d)), 0.)), .46, mid, add(1., mul(noise((s, 0., 0.), 14., 1., 33.), mess, .35)))
+    inwards = add(mul(sub(rim_, h), e), mul(fold, ease(e, .6, 1.)), mul(noise((s, mul(w, .05), 5.), 26., 2., 35.), mess, .0016, mid)); flat = (s, mul(w, .06), 6.); rim = sub(1., ease(e, .02, .45))
+    geo = q.move(geo, q.xyz(sub(x, mul(nx, inwards)), add(T, half, mul(sub(half, h), c)), sub(mul(v, -1.), mul(nz, inwards)))); strip = flip(dress(geo, 'Leather', s, mul(w, wide, .5), 7., cavity=mul(ease(e, .75, 1.), sub(1., mid), .5), edge=rim, wear=mul(gi['Edge wear'], cl(add(mul(rim, .7), mul(ease(noise(flat, 9., 2., 8.), 0., .9), .35)))), grime=grime(flat, mul(ease(div(v, H), .6, 1.), .5)), tone=q.rnd(32)))
+    # back and flap: one piece, folded over the top. a is measured up from the fold, then along the flap
+    span = add(sub(front(pos[0], .004), T), T, GAP)
+    geo, X, Y, t, swell = slab(gi['Width'], add(H, gi['Flap length'], mul(D, .8))); up = q.gt(Y, 0.); Xb, Yb, rb = square(X, add(mul(Y, 2.), 1.), ROUND); Xf, Yf, rf = square(X, sub(1., mul(Y, 2.)), fc); X1 = q.sw(up, Xb, Xf); wing = mul(hw, .035, ease(Y, 0., .3)); geo, C = q.keep(geo, dict(x=mul(X1, add(hw, wing, swell)), back=mul(sub(Yb, 1.), .5, H), f=mul(sub(1., Yf), .5), t=t, up=up, rho=q.sw(up, rb, rf), s=swell))
+    x, t = C['x'], C['t']; span = add(front(x, .003), GAP); r = mn(.017, mul(span, .42)); s1 = mul(r, math.pi / 2); lf = sub(span, mul(r, 2.)); reach = add(s1, s1, lf, gi['Flap length']); a = q.sw(C['up'], C['back'], mul(C['f'], reach)); k = div(add(sub(1., gi['Open']), .002), r); sa = cl(a, 0., s1); th1 = mul(k, sa); sb = cl(sub(a, s1), 0., lf); full1 = mul(k, s1); sc = cl(sub(a, add(s1, lf)), 0., s1); th2 = add(full1, mul(k, sc)); sd = mx(sub(a, add(s1, s1, lf)), 0.); shut = sub(1., ease(gi['Open'], 0., .22)); ang = mul(full1, 2.); kc = add(div(mul(gi['Flap curl'], sub(1., shut)), gi['Flap length']), .004); th3 = add(ang, mul(kc, sd))
+    py = add(T, div(sub(1., cos(th1)), k), mul(sb, sin(full1)), div(sub(cos(full1), cos(th2)), k), div(sub(cos(ang), cos(th3)), kc)); pz = add(mn(a, 0.), div(sin(th1), k), mul(sb, cos(full1)), div(sub(sin(th2), sin(full1)), k), div(sub(sin(th3), sin(ang)), kc)); th = q.sw(q.gt(a, s1), th1, q.sw(q.gt(a, add(s1, lf)), full1, q.sw(q.gt(sd, 0.), th2, th3))); lie = mul(sub(add(front(x, sd), T, GAP), add(T, span)), q.gt(sd, 0.), shut)
+    inset = mul(sub(1., C['rho']), mn(hw, mul(H, .5))); seam = mul(q.gauss(div(sub(inset, mul(rim_, .5)), .0012)), close); face = sub(mul(t, 2.), 1.); curl = mul(noise((x, a, 0.), 7., 1.5, 43.), mess, .0075, ease(sd, .02, .14)); out = add(mul(t, T), mul(seam, face, -.0005), add(mx(curl, 0.), 0.)); tip = mul(C['s'], q.sw(C['up'], -1., 1.), sub(1., ease(sub(1., C['rho']), 0., .001)), 1.); flat = (x, a, 9.); rim = sub(1., ease(inset, .0005, .005)); bend = mul(C['up'], sub(1., ease(sd, 0., .03)))
+    geo = q.move(geo, q.xyz(x, add(py, lie, mul(cos(th), out, -1.)), add(pz, mul(sin(th), out)))); flap = dress(geo, 'Leather', x, a, 11., cavity=mul(seam, .6), edge=rim, wear=mul(gi['Edge wear'], cl(add(mul(rim, .7), mul(bend, .45), mul(ease(noise(flat, 9., 2., 5.), .1, .9), .35)))), grime=grime(flat, mul(ease(sd, .05, .2), .2)), tone=q.rnd(31))
+    # stitches through the turned-out edges, front and back
+    def sew(at):
+        ln = q.N('GeometryNodeMeshLine', mode='OFFSET'); q.L(pick(lvl, 700., 240., 8.), ln.inputs['Count']); ln.inputs['Offset'].default_value = (1., 0., 0.); s = mul(div(pos[0], sub(pick(lvl, 700., 240., 8.), 1.)), run); x, v, nx, nz = outline(s); i = mul(rim_, .5); path = q.move(ln.outputs[0], q.xyz(sub(x, mul(nx, i)), at(v), sub(mul(v, -1.), mul(nz, i)))); mc = q.N('GeometryNodeMeshToCurve'); q.L(path, mc.inputs[0]); tr = q.N('GeometryNodeTrimCurve', mode='LENGTH'); q.L(mc.outputs[0], tr.inputs[0]); L = q.N('GeometryNodeCurveLength'); q.L(mc.outputs[0], L.inputs[0]); lens = [s_ for s_ in tr.inputs if s_.name in ('Start', 'End') and s_.enabled]; lens[0].default_value = .006; q.L(sub(L.outputs[0], .006), lens[1])
+        cp = q.N('GeometryNodeCurveToPoints', mode='LENGTH'); q.L(tr.outputs[0], cp.inputs[0]); q.L(gi['Stitch'], cp.inputs['Length']); al = q.N('FunctionNodeAlignRotationToVector', axis='X', pivot_axis='Y'); q.L(cp.outputs['Tangent'], al.inputs['Vector']); c = q.N('GeometryNodeMeshCube'); c.inputs[0].default_value = (1., 1., 1.); q.L(pick(lvl, 6., 2., 2.), c.inputs[1]); q.L(pick(lvl, 4., 2., 2.), c.inputs[2]); q.L(pick(lvl, 5., 2., 2.), c.inputs[3]); rx = sub(1., mul(pos[0], pos[0], 3.)); shape = q.move(c.outputs[0], q.xyz(pos[0], mul(pos[1], add(.6, mul(rx, .4)), m('SQRT', mx(sub(1., mul(pos[2], pos[2], 2.4)), .1))), mul(pos[2], add(.4, mul(rx, .6)))))
+        i = q.N('GeometryNodeInstanceOnPoints'); q.L(cp.outputs[0], i.inputs['Points']); q.L(shape, i.inputs['Instance']); q.L(al.outputs[0], i.inputs['Rotation']); q.L(q.xyz(mul(gi['Stitch'], .72), add(mul(T, 2.), .0012), .0012), i.inputs['Scale']); r = q.N('GeometryNodeRealizeInstances'); q.L(i.outputs[0], r.inputs[0]); return swap(q, close, None, dress(r.outputs[0], 'Thread', pos[0], pos[2], 0.))
+    pouch = join(q, front_, strip, sew(lambda v: add(T, deep(v)))); flap = join(q, flap, sew(lambda v: T)); geo = join(q, *[swap(q, q.gt(add(q.lt(which, .5), mul(q.gt(which, i - .5), q.lt(which, i + .5))), .5), None, v) for i, v in ((1., pouch), (2., flap))])
+    q.finish(hang(geo), q.gt(T, 0.), 1.1); menu.default_value = 'Hero'; parts.default_value = 'Whole'; return g

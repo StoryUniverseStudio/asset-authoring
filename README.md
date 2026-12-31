@@ -1,0 +1,56 @@
+# Asset authoring
+
+The scripts that make our Blender parts, materials and effects, all in one place.
+
+**You don't need this to use an asset.** Each one is already a finished, adjustable Blender file in its own repository. This is only for changing a design.
+
+It's made for the Blender assets by [StoryUniverseStudio](https://github.com/StoryUniverseStudio), but anyone can use it.
+
+## Make a Blender file
+
+You need Blender 5.3, and the [Asset format](https://github.com/StoryUniverseStudio/asset-format) tools to download what an asset uses.
+
+```
+git clone https://github.com/StoryUniverseStudio/asset-format.git
+git clone https://github.com/StoryUniverseStudio/asset-authoring.git
+git clone https://github.com/StoryUniverseStudio/mug.git
+python3 asset-format/asset_tool.py fetch mug
+blender -b --factory-startup --python-exit-code 1 -P asset-authoring/build.py -- mug --library .
+```
+
+This writes `mug/Mug.blend`. `--library` is the folder where the repositories sit side by side. Add `--out FOLDER` to put it somewhere else.
+
+## What's here
+
+| Path | What it is |
+|---|---|
+| `build.py` | The only builder. It runs a `make.py` and saves the Blender file |
+| `shapes.py` | Short names for making shapes, which the models share |
+| `shades.py` | Short names for making materials |
+| `library.py` | Links things from the other repositories |
+| `<asset>/make.py` | One design. The folder has the same name as the asset's repository |
+
+`leather-tooled` and `survey-map` also have scripts that draw their pictures.
+
+Materials made from photographs aren't here. Their Blender file is the original, and their readmes say where the pictures come from.
+
+## Where everything belongs
+
+- **A design** is a `make.py` here.
+- **The finished part** is one adjustable Blender file in its own repository.
+- **Common sizes** are data, under `presets` in the part's `asset.json`. The shared compiler in Asset format makes them.
+- **Things made of several parts,** such as a desk, are [recipes](https://github.com/StoryUniverseStudio/asset-format/blob/main/RECIPES.md) with no scripts at all.
+
+Notes for AI agents are in [AGENTS.md](AGENTS.md).
+
+## Made with AI assistance
+
+This was made with AI assistance, using **Claude Opus 5.6** by [Anthropic](https://www.anthropic.com/) (model ID `claude-opus-5-6`) in [Claude Code](https://claude.com/claude-code). The AI wrote the scripts and this readme. A person directed the work and reviewed the results.
+
+## Licence
+
+[CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). You can copy, change and use this for anything, including commercial work, without asking or giving credit. The full text is in [LICENSE](LICENSE).
+
+## Versions
+
+- **1.0.0:** first release. The scripts came from the assets' own repositories, and each one was checked to make the same Blender file as before

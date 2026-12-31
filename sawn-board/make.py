@@ -1,0 +1,39 @@
+"""Builds the Sawn board node group: flat wood cut to a bent shape, or glued up from strips."""
+from shapes import DETAIL, group, levels, new, Nodes, path
+
+NAME = 'Sawn board'
+MATERIALS = {'Wood': ((.50, .30, .15), 0, .5), 'End grain': ((.36, .20, .09), 0, .6)}   # socket: (base colour, metallic, roughness), plain placeholders only
+
+
+def slab(q, L, W, T, r, steps, ends=0., least=(1., 1., 1.)):
+    """A box with rounded edges. Its points are worked out flat, so the caller can bend it. `ends` leaves that much of the X ends sharp, as 0 or 1."""
+    add, mul, sub, div = q.add, q.mul, q.sub, q.div; lvl = q.lvl; ke = q.pick(lvl, 3., 1., 0.); ke1 = q.mx(ke, 1.); half = [mul(v, .5) for v in (L, W, T)]; r = mul(q.mn(r, mul(q.mn(q.mn(L, W), T), .45)), q.mn(ke, 1.)); n = [q.mx(q.m('ROUND', div(v, s)), k) for v, s, k in zip((L, W, T), steps, least)]
+    c = q.N('GeometryNodeMeshCube'); c.inputs['Size'].default_value = (2., 2., 2.); [q.L(add(a, mul(ke, 2.), 1.), c.inputs[f'Vertices {b}']) for a, b in zip(n, 'XYZ')]; f = q.N('GeometryNodeCaptureAttribute', domain='FACE'); f.capture_items.new('VECTOR', 'side'); q.L(c.outputs[0], f.inputs[0]); q.L(q.normal(), f.inputs['side']); at = []
+    for u, k, h_ in zip(q.sep(q.here()), n, half): i = q.m('ROUND', mul(add(u, 1.), .5, add(k, mul(ke, 2.)))); at.append(add(mul(h_, -1.), mul(div(q.mn(i, ke), ke1), r), mul(div(q.cl(sub(i, ke), 0., k), k), sub(mul(h_, 2.), mul(q.mn(ke, 1.), r, 2.))), mul(div(q.mx(sub(sub(i, ke), k), 0.), ke1), r)))
+    geo, C = q.keep(f.outputs[0], dict(x=at[0], y=at[1], z=at[2])); inner = [q.cl(C[a], sub(r, h_), sub(h_, r)) for a, h_ in zip('xyz', half)]; d = [sub(C[a], b) for a, b in zip('xyz', inner)]; d[0] = mul(d[0], sub(1., ends)) if ends else d[0]; long = q.mx(q.m('SQRT', add(mul(d[0], d[0]), mul(d[1], d[1]), mul(d[2], d[2]))), 1e-9); d = [mul(v, q.gt(r, 1e-9)) for v in d]
+    pos = [add(b, mul(div(e, long), r)) for b, e in zip(inner, d)]; pos[0] = C['x'] if ends else pos[0]; gaps = [sub(h_, q.ab(C[a])) for a, h_ in zip('xyz', half)]; lo, hi = q.mn(q.mn(*gaps[:2]), gaps[2]), q.mx(q.mx(*gaps[:2]), gaps[2]); edge = sub(sub(add(*gaps), lo), hi) if not ends else q.mx(gaps[1], gaps[2])   # how far each point is from the nearest edge
+    return geo, dict(x=C['x'], y=C['y'], z=C['z'], pos=pos, edge=edge, side=q.sep(f.outputs['side']))
+
+
+def build():
+    g, I, S = group('Sawn board')
+    p = I.new_panel('Shape'); S(p, 'Length 1', 'Float', .45, .01, 10., 'DISTANCE', 'The first straight part, along X'); S(p, 'Bend 1', 'Float', 0., -1.6, 1.6, 'ANGLE', 'Positive turns towards +Y'); S(p, 'Length 2', 'Float', 0., 0., 10., 'DISTANCE', '0 for none'); S(p, 'Bend 2', 'Float', 0., -1.6, 1.6, 'ANGLE'); S(p, 'Length 3', 'Float', 0., 0., 10., 'DISTANCE', '0 for none')
+    S(p, 'Width', 'Float', .045, .005, 3., 'DISTANCE'); S(p, 'Thickness', 'Float', .022, .002, .3, 'DISTANCE'); S(p, 'Taper', 'Float', 0., 0., .9, 'FACTOR', 'How much narrower it gets towards the far end'); S(p, 'Cut 1', 'Float', 0., -1.2, 1.2, 'ANGLE', 'Slants the near end'); S(p, 'Cut 2', 'Float', 0., -1.2, 1.2, 'ANGLE', 'Slants the far end'); S(p, 'Bow', 'Float', 0., -.5, .5, 'DISTANCE', 'Curves it, so its middle moves up this much'); S(p, 'Edge radius', 'Float', .003, .0002, .03, 'DISTANCE')
+    p = I.new_panel('Wood'); S(p, 'Strips', 'Int', 1, 1, 60, tip='Side by side, glued into one wide board'); S(p, 'Grain angle', 'Float', 0., -1.6, 1.6, 'ANGLE', 'The grain runs straight through any bends, as in a real sawn piece')
+    p = I.new_panel('Condition'); S(p, 'Seed', 'Int', 1, 0, 100000, tip='Different grain and wear for each number'); S(p, 'Edge wear', 'Float', .2, 0., 1., 'FACTOR', 'Rubbed, softened edges'); S(p, 'Knocks', 'Float', .15, 0., 1., 'FACTOR', 'Dents')
+    p = I.new_panel('Materials'); S(p, 'Wood', 'Material'); S(p, 'End grain', 'Material'); menu = S(None, 'Detail', 'Menu', tip=DETAIL); S(None, 'Point spacing', 'Float', 1., .5, 10., tip='Raise it on big panels to keep files small')
+    q = Nodes(g); gi = q.gi; add, mul, sub, div, sw = q.add, q.mul, q.sub, q.div, q.sw; fine, mid = levels(q, menu); step = mul(fine(.0016, .007, 9.), gi['Point spacing']); Ls = [gi[f'Length {i}'] for i in '123']; Lt = add(*Ls); W, T = gi['Width'], gi['Thickness']; N = gi['Strips']
+    # one row of points has to land on each bend, so every part gets its own count
+    counts = [q.mx(q.m('ROUND', div(Ls[0], step)), add(1., mul(q.gt(q.ab(gi['Bow']), 1e-5), 7.)))] + [mul(q.mx(q.m('ROUND', div(l, step)), 1.), q.gt(l, 1e-6)) for l in Ls[1:]]; rows = add(*counts); wide = mul(q.mx(q.m('ROUND', div(div(W, N), step)), 1.), N); long = q.mx(rows, 1.); geo, C = slab(q, Lt, W, T, gi['Edge radius'], (div(Lt, long), div(W, wide), step)); X, Y, Z = C['pos']; hx, hy = mul(Lt, .5), mul(W, .5)
+    r = q.mn(gi['Edge radius'], mul(q.mn(W, T), .45)); inside = sub(Lt, mul(r, 2., q.pick(q.lvl, 1., 1., 0.))); f = mul(q.cl(div(add(C['x'], mul(inside, .5)), q.mx(inside, 1e-6))), rows); line = 0.; start = 0.
+    for l, n in zip(Ls, counts): line = add(line, mul(l, q.cl(div(sub(f, start), q.mx(n, 1e-6))))); start = add(start, n)
+    off = sub(X, q.cl(C['x'], mul(inside, -.5), mul(inside, .5))); nearend = q.gt(q.ab(C['x']), sub(mul(inside, .5), 1e-6)); s = sw(nearend, line, add(X, hx)); narrow = sub(1., mul(gi['Taper'], div(s, Lt)))
+    # wear: rubbed edges and a few dents, only ever inwards
+    p3 = (s, C['y'], C['z']); edge = q.gauss(div(C['edge'], .0035)); rub = mul(edge, q.cl(add(.5, mul(q.noise(p3, 26., 2., 9.), .9)), 0., 1.4), gi['Edge wear'], mid); sdx, sdy, sdz = C['side']; dent = 0.
+    for size, deep, k in ((.075, .0007, 0.), (.21, .0009, 1.)): v = q.N('ShaderNodeTexVoronoi', voronoi_dimensions='3D'); v.inputs['Scale'].default_value = 1 / size; q.L(q.xyz(add(s, q.rnd(41, 0., 30.)), add(C['y'], q.rnd(42, 0., 30.)), add(mul(q.gt(C['z'], 0.), 7.), k)), v.inputs['Vector']); c = q.sep(v.outputs['Color']); dent = q.mx(dent, mul(q.gauss(div(mul(v.outputs['Distance'], size), add(.0018, mul(c[1], .004)))), q.lt(c[0], mul(gi['Knocks'], .8)), deep, add(.3, c[2])))
+    dent = mul(dent, fine(1., .6, 0.)); sink = add(mul(rub, .0009), dent); grow = lambda v, h_: mul(v, sub(1., div(q.mn(sink, mul(h_, .3)), h_))); v = mul(grow(Y, hy), narrow); z = grow(Z, mul(T, .5)); px, py = path(q, s, v, [(Ls[0], 0.), (Ls[1], gi['Bend 1']), (Ls[2], gi['Bend 2'])], mul(gi['Cut 1'], -1.), gi['Cut 2']); t = sub(mul(div(s, Lt), 2.), 1.)
+    k = q.m('FLOOR', mul(q.cl(q.on_face(add(div(C['y'], W), .5)), 0., .9999), N)); isend, isedge = q.gt(q.ab(sdx), .5), q.gt(q.ab(sdy), .5)
+    def each(i, a, b): n = q.N('FunctionNodeRandomValue', data_type='FLOAT'); fl = [w for w in n.inputs if w.type == 'VALUE']; fl[0].default_value = a; fl[1].default_value = b; q.L(add(k, i * 100.), n.inputs['ID']); q.L(gi['Seed'], n.inputs['Seed']); return [o for o in n.outputs if o.type == 'VALUE'][0]
+    geo, D = q.keep(geo, dict(px=px, py=py, y=C['y'], z=C['z'], rub=rub, dent=dent)); geo = q.move(geo, q.xyz(px, py, add(z, mul(gi['Bow'], sub(1., mul(t, t)))))); ca, sa = q.m('COSINE', gi['Grain angle']), q.m('SINE', gi['Grain angle']); gx, gy = add(mul(D['px'], ca), mul(D['py'], sa)), sub(mul(D['py'], ca), mul(D['px'], sa)); back = q.lt(sdz, -.5)
+    mine = sub(D['y'], mul(sub(div(add(k, .5), N), .5), W)); u = sw(isend, add(gx, each(1, 0., 3.)), add(mul(mine, .8), each(3, .16, .20))); v = sw(isend, add(sw(isedge, gy, add(gy, mul(q.m('SIGN', sdy), sub(mul(T, .5), D['z'])))), each(2, 0., 3.), mul(back, T)), add(D['z'], each(4, .13, .18)))
+    geo = q.store(geo, 'UVMap', q.xyz(u, v, 0.), 'FLOAT2', 'CORNER'); geo = q.store(geo, 'wear', q.cl(add(mul(D['rub'], .75), mul(D['dent'], 300.)), 0., .85)); geo = q.store(geo, 'tone', mul(each(5, 0., .5), q.gt(N, 1.5)), 'FLOAT', 'FACE'); geo = q.paint(q.paint(geo, 'Wood'), 'End grain', isend); q.finish(geo, q.gt(mid, .5), .7); return g
