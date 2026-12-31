@@ -54,6 +54,7 @@ This was made with AI assistance, using **Claude Opus 5.6** by [Anthropic](https
 
 ## Versions
 
+- **1.10.0:** Rug pile can make solid locks of yarn in place of strands
 - **1.9.0:** Backpack body opens, has a lining and lies down. Zipper opens, Leather strap can twist in the middle, and Coated fabric has two linings. `shapes.py` has `apart`, which keeps large models quick to build. The other models come out the same as before; Human body was not rebuilt, because it needs a separate download
 - **1.8.0:** added the scripts for Aluminium, Backpack body, Can print, Clear plastic, Compact disc, Disc surface, Drink can, Jewel case, Nylon webbing, Padded strap, Rug base, Rug pile, Rug yarn, Strap adjuster and Zipper. Poster art has square covers and Coated fabric has pack cloth. `shapes.py` and `shades.py` have a few new helpers, and what was there works as before
 - **1.7.1:** in Human body, a child's lower lip meets the upper teeth on "f" and "v"
