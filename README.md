@@ -54,6 +54,7 @@ This was made with AI assistance, using **Claude Opus 5.6** by [Anthropic](https
 
 ## Versions
 
+- **1.7.1:** in Human body, a child's lower lip meets the upper teeth on "f" and "v"
 - **1.7.0:** added the script for Tied hair, and locs and box braids to Loose hair
 - **1.6.0:** added Ceiling light body, Fluorescent glass, Fluorescent tube and Tube holder. Light cover also makes two diffusers. The script for the old one-piece Ceiling light is gone, because it's now a recipe
 - **1.5.0:** added the script for Loose hair

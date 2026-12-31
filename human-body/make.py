@@ -160,7 +160,8 @@ def mesh():
         if n != 'jaw': a[list(ANCHORS)] = 0   # only the jaw carries the teeth
         for _, g in sides: a[g] = 0   # the lids are fitted round the middle of these points, and an expression never moves the eyes
         vec('pose ' + n, a)
-    flag('pose lip edge', np.where(TUCK[1])[0]); me.attributes.new('pose tuck', 'FLOAT', 'POINT').data.foreach_set('value', TUCK[0].astype('f'))
+    for n, k in TUCK[1].items(): flag('pose ' + n, np.where(k)[0])
+    me.attributes.new('pose tuck', 'FLOAT', 'POINT').data.foreach_set('value', TUCK[0].astype('f'))
     vec('blink', blink); me.attributes.new('lid', 'FLOAT', 'POINT').data.foreach_set('value', mask.astype('f'))
     # the face settings. Those that reach the lids also store how the lids have to be refitted
     BASE = (corner['female', 'young'] + corner['male', 'young']) / 2; op0, cl0 = lids(BASE); own = {'*narrow': (-.14, 0), '*wide': (.14, 0), '*low': (0, -.3), '*tall': (0, .3)}; INFO.clear()
@@ -211,7 +212,9 @@ def poses(rest, edges):
     small = np.exp(-(ax / 7.5) ** 2) * np.exp(-(d / 10) ** 2) * front; pucker = 1.0 * EXPR('mouth-pursing') + move(0, -1.5 * small, small * np.where(low > .5, -1.6, 3.4)); funnel = .42 * EXPR('mouth-protusion') + .4 * EXPR('mouth-pursing') + .5 * EXPR('mouth-eversion') + .5 * EXPR('mouth-parling')
     press = move(0, 1.35 * near_lip, -.42 * d * lips) + .2 * EXPR('mouth-compression') * fade(ax, 34, 20)[:, None]
     tuck_ = np.exp(-((z + 63.5) / 7) ** 2) * low * fade(ax, 26, 8) * front; under = move(0, 0, 2.6 * (1 - low) * np.exp(-((z + 57) / 9) ** 2) * fade(ax, 24, 6) * front) + .7 * EXPR('mouth-parling') * (1 - low)[:, None]
-    TUCK[:] = tuck_, (ax < 2.5) & (low > .5) & (np.abs(z + 62.2) < .6) & (y < -26)   # how much each vertex follows the lower lip, and the middle of its upper edge
+    side_ = (np.abs(ax - 10) < 1) & (low > .5) & (np.abs(z + 61.7) < .75) & (y < -26)
+    TUCK[:] = tuck_, {'lip edge': (ax < 2.5) & (low > .5) & (np.abs(z + 62.2) < .6) & (y < -26), 'lip left': side_ & (x > 0), 'lip right': side_ & (x < 0)}   # how much each vertex follows the lower lip, and the upper edge of that lip in the middle and on each side
+    assert all(k.any() for k in TUCK[1].values()) and side_.sum() == 4, {n: int(k.sum()) for n, k in TUCK[1].items()}
     return {'pucker': pucker, 'funnel': funnel, 'wide': wide_, 'press': press, 'lip in': under, 'smile left': smile * half, 'smile right': smile * (1 - half), 'jaw': EXPR('mouth-open'), 'brow left': up * half, 'brow right': up * (1 - half), 'frown': frown, 'worry': worry,
             'apart': (EXPR('mouth-elevation') * .95 + EXPR('mouth-part-later') * .3) * (1 - .85 * fade(ax, 11, 21))[:, None]}   # the corners stay together
 TUCK = [None, None]
@@ -226,6 +229,7 @@ INFO = {}   # setting and end: how far it moves each eye, and whether the lids a
 SPACING = [('Eye spacing', 'Eyes', ['eyes/l-eye-trans-in'], ['eyes/l-eye-trans-out'], 'Added to the distance between the eyes')]
 APART, TOGETHER = .0092, .0068   # how far the two spacing shapes move the pair of eyes
 TOOTH = 0, -.0224, -.0627   # just in front of the edge of the upper front teeth, in the rest position
+TOOTH_SIDE = .0103, -.0214, -.0627   # and of the one beside them
 def body():
     t = nodes.Tree('Human body'); S = t.setting; m, v = t.m, t.v
     S('Sex', 'Float', 0., 0, 1, 'FACTOR', '0 is female, 1 is male, by average proportions'); S('Age', 'Float', 30., 0, 100, tip='In years'); S('Eye spacing', 'Float', 0., -TOGETHER, APART, 'DISTANCE', 'Added to the distance between the eyes')
@@ -255,8 +259,11 @@ def body():
     plain = t.move(plain, spot, m('MULTIPLY', m('LESS_THAN', t['Age'], 18.), t.attr('plain helper', 'BOOLEAN')))   # under 18 the helper shapes hold no anatomy. The points stay, all in one place
     # the lower lip goes exactly as far as the upper teeth are away, on any face and with the jaw anywhere
     q = Sums(t.g); q.tree = t; at = lambda sel: t.node('GeometryNodeAttributeStatistic', {'Geometry': plain, 'Selection': sel, 'Attribute': t.node('GeometryNodeInputPosition')}, None, data_type='FLOAT_VECTOR').outputs['Mean']
-    way = t.split(v('SUBTRACT', carried(t, q, plain, t.xyz(*TOOTH))[0], at(t.attr('pose lip edge', 'BOOLEAN'))))
-    plain = t.move(plain, t.add(t.node('GeometryNodeInputPosition'), t.scale(t.xyz(0., m('ADD', way[1], (.0004 * q.ramp(X(q, t['Age']), 17.5, 6.)).s), way[2]), m('MULTIPLY', t['Lower lip in'], t.attr('pose tuck', 'FLOAT')))))
+    age = X(q, t['Age']); small, kid = q.ramp(age, 17.5, 6.), q.ramp(age, 18., 16.5); to = lambda spot, name: t.split(v('SUBTRACT', carried(t, q, plain, t.xyz(*spot))[0], at(t.attr('pose ' + name, 'BOOLEAN'))))
+    way = to(TOOTH, 'lip edge'); left, right = (X(q, to((k * TOOTH_SIDE[0], *TOOTH_SIDE[1:]), n)[1]) for k, n in ((1, 'lip left'), (-1, 'lip right')))
+    across = X(q, t.split(t.attr('rest'))[0]); beside = q.ramp(q.math('ABSOLUTE', across), 3., 10.); there = left + (right - left) * q.math('LESS_THAN', across, 0.); mid_ = X(q, way[1])
+    back = mid_ + .0004 * small + kid * (beside * (there - mid_) + .0014 * small - .0019 * q.ramp(q.math('ABSOLUTE', across), 10., 14.5))   # a child's teeth stand further back, and are a wider curve than the lip, so the lip has to follow them all the way round
+    plain = t.move(plain, t.add(t.node('GeometryNodeInputPosition'), t.scale(t.xyz(0., back.s, way[2]), m('MULTIPLY', t['Lower lip in'], t.attr('pose tuck', 'FLOAT')))))
     centre = t.node('GeometryNodeAttributeStatistic', {'Geometry': plain, 'Selection': t.attr('eye socket', 'BOOLEAN'), 'Attribute': t.node('GeometryNodeInputPosition')}, None, data_type='FLOAT_VECTOR').outputs['Mean']
     def finish(geo):   # the stored shapes have done their work. Smoothing would carry every one of them along
         for q in ('face *', 'shape *', 'lids *', 'pose *', 'form *', 'plain *', 'blink', 'eye socket'): geo = t.node('GeometryNodeRemoveAttribute', {'Geometry': geo, 'Pattern Mode': 'Wildcard' if '*' in q else 'Exact', 'Name': q})
