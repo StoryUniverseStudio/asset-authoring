@@ -54,6 +54,7 @@ This was made with AI assistance, using **Claude Opus 5.6** by [Anthropic](https
 
 ## Versions
 
+- **1.12.0:** added the scripts for Hand detail, Foot detail, Nail and Human rig, with `digits.py` and `skeleton.py` in `human`. Loose hair and Tied hair hang down on a posed body, and Skin has paler palms and soles. Without a posed body they come out the same as before
 - **1.11.0:** at Background, rounded boxes have flat faces that look flat, posters keep their colour, and rugs match Hero. Hero and Standard come out the same as before
 - **1.10.0:** Rug pile can make solid locks of yarn in place of strands
 - **1.9.0:** Backpack body opens, has a lining and lies down. Zipper opens, Leather strap can twist in the middle, and Coated fabric has two linings. `shapes.py` has `apart`, which keeps large models quick to build. The other models come out the same as before; Human body was not rebuilt, because it needs a separate download

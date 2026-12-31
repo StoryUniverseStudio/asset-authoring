@@ -23,5 +23,25 @@ def scalp(t, q, whole):   # what hair rests on, the same without the ears and la
     return solid, flat, q.least(y - front, z - line(q, y, LOW))
 
 
+def posed(t, geo):   # how far the head and the chest have been turned by a rig. A body that isn't posed has none of these attributes, so they read as nothing and change nothing
+    z = t.split(t.attr('rest'))[2]
+    def of(sel):
+        mean = lambda n, k: next(s for s in t.node('GeometryNodeAttributeStatistic', {'Geometry': geo, 'Selection': sel, next(i for i, s in enumerate(probe(t, k)) if s.name == 'Attribute' and s.enabled): t.attr(n, k)}, None, data_type=k).outputs if s.name == 'Mean' and s.enabled)
+        w, r, shift = mean('bent w', 'FLOAT'), mean('bent v', 'FLOAT_VECTOR'), mean('bent shift', 'FLOAT_VECTOR'); cr = lambda a, b: t.v('CROSS_PRODUCT', a, b)
+        spin = lambda p, r_: t.add(p, t.scale(cr(r_, t.add(cr(r_, p), t.scale(p, w))), 2.)); back = lambda p: spin(p, t.scale(r, -1.))
+        return (lambda p: spin(p, r)), back, (lambda p: t.add(back(p), shift))   # with the head, against it, and where a point would be without the pose
+    return of(t.m('GREATER_THAN', z, 20.)), of(t.m('LESS_THAN', z, -250.))
+
+
+def probe(t, kind): n = t.g.nodes.new('GeometryNodeAttributeStatistic'); n.data_type = kind; s = [type('S', (), {'name': i.name, 'enabled': i.enabled}) for i in n.inputs]; t.g.nodes.remove(n); return s
+
+
 def nearest(t, mesh, value, at):   # a value from the closest place on a surface
     n = t.node('GeometryNodeSampleNearestSurface', {'Mesh': mesh, 'Sample Position': at}, None, data_type='FLOAT_VECTOR'); t.put(value, next(s for s in n.inputs if s.name == 'Value' and s.enabled)); return next(s for s in n.outputs if s.name == 'Value' and s.enabled)
+
+
+def lies_on(t, q, skin, clothes, at):   # the closest place on the skin, or on the clothes where they are further out, and which way it faces
+    normal = lambda: t.node('GeometryNodeInputNormal'); here = lambda: t.node('GeometryNodeInputPosition'); gap = lambda p, n: X(q, t.v('DOT_PRODUCT', t.v('SUBTRACT', at, p), n))
+    p0, n0, p1, n1 = nearest(t, skin, here(), at), t.v('NORMALIZE', nearest(t, skin, normal(), at)), nearest(t, clothes, here(), at), t.v('NORMALIZE', nearest(t, clothes, normal(), at))
+    worn = (q.math('GREATER_THAN', X(q, t.v('LENGTH', n1)), .5) * q.math('LESS_THAN', X(q, t.v('DISTANCE', at, p1)), .05) * q.math('LESS_THAN', gap(p1, n1), gap(p0, n0))).s
+    either = lambda a, b: t.node('GeometryNodeSwitch', {'Switch': worn, 'False': a, 'True': b}, input_type='VECTOR'); return either(p0, p1), either(n0, n1)

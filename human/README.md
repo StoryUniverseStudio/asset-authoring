@@ -1,10 +1,10 @@
 # Human parts
 
-What the human parts share: Human body, Human eye, Eyebrow, Eyelash, Short hair, Loose hair, Tied hair, Face detail, Teeth, Tongue, Skin, Hair, Eye materials and Mouth tissue. There is no asset called `human`.
+What the human parts share: Human body, Human eye, Eyebrow, Eyelash, Short hair, Loose hair, Tied hair, Face detail, Hand detail, Foot detail, Nail, Human rig, Teeth, Tongue, Skin, Hair, Eye materials and Mouth tissue. There is no asset called `human`.
 
 ## Before you build
 
-The body, teeth and tongue start from [MakeHuman](https://github.com/makehumancommunity/makehuman)'s CC0 files, which aren't copied here. The other eleven need nothing extra.
+The body, skeleton, teeth and tongue start from [MakeHuman](https://github.com/makehumancommunity/makehuman)'s CC0 files, which aren't copied here. The other fourteen need nothing extra.
 
 1. Download [MakeHuman's archive](https://github.com/makehumancommunity/makehuman/archive/a8bc2d54ff0ac92e78ff71431b1023eda42bf482.zip), about 45 MB. This is the version we used.
 2. For teeth and tongue, also download its [CC0 system assets](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html), about 280 MB.
@@ -26,10 +26,12 @@ Then use `build.py` as usual. We use only MakeHuman's CC0 data, never its progra
 | `nodes.py`, `sums.py` | Short names for making geometry nodes, and for sums in them |
 | `on_body.py` | How parts sit on the body and follow it |
 | `scalp.py` | Where hair grows, for Loose hair and Tied hair |
+| `digits.py` | Nails, folds, tendons and veins, for Hand detail, Foot detail and Nail |
+| `skeleton.py` | The bones, joints and skin weights of Human rig |
 | `mouth.py` | What teeth and tongue share |
 | `shading.py` | What the materials share |
 | `files.py` | Marks what a file offers, and fills empty material slots |
 
 `human-body/specification.py` writes the description of the fitting mesh. It needs Python with NumPy.
 
-**A change here changes several parts.** Make all fourteen again and compare them with the published files.
+**A change here changes several parts.** Make all eighteen again and compare them with the published files.
