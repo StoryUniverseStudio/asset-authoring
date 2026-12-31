@@ -276,3 +276,42 @@ def loft(q, rows, mat, sides):   # a rounded box whose outline changes from the 
 
 def end_on(q, geo, curve, last):   # puts a piece that stands on Z on the end of a curve, pointing away from it
     sc = q.N('GeometryNodeSampleCurve', mode='FACTOR'); q.L(curve, sc.inputs['Curves']); sc.inputs['Factor'].default_value = float(last); out = sc.outputs['Tangent'] if last else q.vm('SCALE', sc.outputs['Tangent'], scale=-1.); steep = q.gt(q.ab(q.sep(out)[2]), .8); ax = q.N('FunctionNodeAxesToRotation', primary_axis='Z', secondary_axis='Y'); q.L(out, ax.inputs[0]); q.L(q.xyz(0., steep, q.sub(1., steep)), ax.inputs[1]); t = q.N('GeometryNodeTransform'); q.L(geo, t.inputs[0]); q.L(sc.outputs['Position'], t.inputs['Translation']); q.L(ax.outputs[0], t.inputs['Rotation']); return t.outputs[0]
+
+
+def turned(q, shape, cols, uv, hold=None):
+    """A turned shape on the Z axis with an unbroken map. `shape` is a list of (radius, height). `uv` gets (the angle from the front, the row) and returns a place on the map. The seam is at the back, on +Y. `hold` is a dictionary of functions of the same two, kept on the points. Don't use a kept angle for shaping: the two sides of the seam are joined, and share the average."""
+    rows = len(shape) - 1; gr = q.N('GeometryNodeMeshGrid'); gr.inputs[0].default_value = gr.inputs[1].default_value = 1.; gr.inputs[2].default_value = rows + 1; q.L(q.add(cols, 1.), gr.inputs[3]); a, b, _ = q.sep(q.here()); i, j = q.m('ROUND', q.mul(q.add(a, .5), rows)), q.m('ROUND', q.mul(q.add(b, .5), cols)); w = q.mul(q.sub(q.div(j, cols), .5), 2 * math.pi)
+    rr, h = q.pick(i, *[c[0] for c in shape]), q.pick(i, *[c[1] for c in shape]); u, v = uv(w, i); geo, K = q.keep(gr.outputs[0], dict(u=u, v=v, r=rr, h=h, w=w, **{k: f(w, i) for k, f in (hold or {}).items()})); geo = q.store(geo, 'UVMap', q.xyz(K['u'], K['v'], 0.), 'FLOAT2', 'CORNER')
+    seam = q.sw(q.gt(K['w'], 3.14158), K['w'], -math.pi); geo = q.move(geo, q.xyz(q.mul(K['r'], q.m('SINE', seam)), q.mul(K['r'], q.m('COSINE', seam), -1.), K['h'])); m = q.N('GeometryNodeMergeByDistance'); m.inputs['Distance'].default_value = 1e-7; q.L(geo, m.inputs[0]); return m.outputs[0], K
+
+
+def prism(q, corners, ways, l0, l1, r, lay, flip=False, steps=2):
+    """A long piece with square corners, such as a channel, with every edge rounded. `corners` are places (a, b) going anticlockwise, and `ways` is the direction that leaves each one, as '+a' or '-b'. `lay` turns (a, b, along) into a position."""
+    add, mul, sub = q.add, q.mul, q.sub; D = {'+a': (1, 0), '-a': (-1, 0), '+b': (0, 1), '-b': (0, -1)}; P = []
+    for k, (a, b) in enumerate(corners):
+        d1, d2 = D[ways[k - 1]], D[ways[k]]; out = 1. if d1[0] * d2[1] - d1[1] * d2[0] > 0 else -1.
+        for s in range(steps + 1):
+            t = math.pi / 2 * s / steps; c = [-d2[i] * math.cos(t) + d1[i] * math.sin(t) for i in (0, 1)]; P.append((add(a, mul(r, d2[0] - d1[0] + c[0])), add(b, mul(r, d2[1] - d1[1] + c[1])), c[0] * out, c[1] * out))
+    n = len(P); turn = [(1 - math.sin(math.pi / 2 * s / steps), 1 - math.cos(math.pi / 2 * s / steps)) for s in range(steps + 1)]; rows = [(mul(r, .9, i), add(l0, mul(r, .9, o))) for i, o in turn] + [(mul(r, .9, i), sub(l1, mul(r, .9, o))) for i, o in turn[::-1]]; m = len(rows)
+    gr = q.N('GeometryNodeMeshGrid'); gr.inputs[0].default_value = gr.inputs[1].default_value = 1.; gr.inputs[2].default_value = m; gr.inputs[3].default_value = n + 1; x, y, _ = q.sep(q.here()); i, j0 = q.m('ROUND', mul(add(x, .5), m - 1)), q.m('ROUND', mul(add(y, .5), n)); j = q.m('MODULO', j0, n); pa, pb, na, nb = [q.pick(j, *[p[z] for p in P]) for z in range(4)]; e, l = q.pick(i, *[v[0] for v in rows]), q.pick(i, *[v[1] for v in rows])
+    A, B = sub(pa, mul(na, e)), sub(pb, mul(nb, e)); side, K = q.keep(gr.outputs[0], dict(a=A, b=B, l=l)); parts = [side]
+    for last, (inset, l_) in enumerate((rows[0], rows[-1])):
+        c = points(q, n, 0, 0, 0, lambda i_: (sub(q.pick(i_, *[p[0] for p in P]), mul(q.pick(i_, *[p[2] for p in P]), inset)), sub(q.pick(i_, *[p[1] for p in P]), mul(q.pick(i_, *[p[3] for p in P]), inset)), 0.)); s = q.N('GeometryNodeSetSplineCyclic'); q.L(c, s.inputs[0]); next(v for v in s.inputs if v.name == 'Cyclic').default_value = True; f = q.N('GeometryNodeFillCurve'); f.inputs['Mode'].default_value = 'N-gons'; q.L(s.outputs[0], f.inputs['Curve']); X, Y, Z = q.sep(q.here()); cap, C = q.keep(f.outputs[0], dict(a=X, b=Y, l=l_)); parts.append((cap, C, last))
+    done = []
+    for k, piece in enumerate(parts):
+        geo, C = (piece, K) if k == 0 else piece[:2]; geo = q.store(geo, 'UVMap', q.xyz(add(C['a'], C['b']), add(C['l'], C['b']), 0.), 'FLOAT2', 'CORNER'); geo = q.move(geo, q.xyz(*lay(C['a'], C['b'], C['l']))); turn_ = flip if k == 0 else (flip if piece[2] else not flip); done.append(q.flip(geo) if turn_ else geo)
+    w = q.N('GeometryNodeMergeByDistance'); w.inputs['Distance'].default_value = 1e-7; q.L(join(q, *done), w.inputs[0]); return w.outputs[0]
+
+
+def follow(q, geo, length, across, on=None):
+    """Lays a piece made flat along X onto this object's own curve, from end to end. Y goes across and Z goes up. Where the curve says which way is up, in `surface up`, that is used instead of `across`. Without a curve the piece stays straight. Use `length_of` first to make it the right length."""
+    base = on or q.gi['Geometry']; n = q.N('GeometryNodeInputNamedAttribute', data_type='FLOAT_VECTOR'); n.inputs['Name'].default_value = 'surface up'; up_, laid = n.outputs['Attribute'], n.outputs['Exists']; size = q.N('GeometryNodeAttributeDomainSize', component='CURVE'); q.L(base, size.inputs[0]); curved = q.gt(size.outputs['Point Count'], 1.); X, Y, Z = q.sep(q.here())
+    sc = q.N('GeometryNodeSampleCurve', mode='LENGTH', data_type='FLOAT_VECTOR'); q.L(base, sc.inputs['Curves']); q.L(q.xyz(q.sep(up_)[0], q.sep(up_)[1], q.sep(up_)[2]), next(i for i in sc.inputs if i.name == 'Value' and i.enabled)); q.L(q.cl(q.add(X, q.mul(length, .5)), 0., length), sc.inputs['Length']); tan = q.vm('NORMALIZE', sc.outputs['Tangent'])
+    square = lambda v: q.vm('NORMALIZE', q.vm('SUBTRACT', v, q.vm('SCALE', tan, scale=q.vm('DOT_PRODUCT', v, tan)))); up1 = square(next(o for o in sc.outputs if o.name == 'Value' and o.enabled)); side1 = q.vm('CROSS_PRODUCT', up1, tan); side2 = square(across); up2 = q.vm('CROSS_PRODUCT', tan, side2)
+    def either(a, b): m = q.N('GeometryNodeSwitch', input_type='VECTOR'); q.L(q.gt(q.vm('LENGTH', next(o for o in sc.outputs if o.name == 'Value' and o.enabled)), .5), m.inputs[0]); q.L(a, m.inputs[1]); q.L(b, m.inputs[2]); return m.outputs[0]
+    past = q.vm('SCALE', tan, scale=q.sub(X, q.cl(X, q.mul(length, -.5), q.mul(length, .5)))); at = q.vm('ADD', q.vm('ADD', sc.outputs['Position'], past), q.vm('ADD', q.vm('SCALE', either(side2, side1), scale=Y), q.vm('SCALE', either(up2, up1), scale=Z))); m = q.N('GeometryNodeSwitch', input_type='VECTOR'); q.L(curved, m.inputs[0]); q.L(q.here(), m.inputs[1]); q.L(at, m.inputs[2]); return q.move(geo, m.outputs[0])
+
+
+def length_of(q, straight):   # how long this object's own curve is, or `straight` without one
+    c = q.N('GeometryNodeCurveLength'); q.L(q.gi['Geometry'], c.inputs[0]); return q.sw(q.gt(c.outputs[0], 1e-4), straight, c.outputs[0])
+

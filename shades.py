@@ -102,3 +102,32 @@ def unrepeat(m,knots=.66):
         a=got[0]
         for f,b in(('Blend',got[1]),('Knot blend',got[2])): mix=T.nodes.new('ShaderNodeMix'); mix.data_type='RGBA'; L(q.outputs[f],mix.inputs[0]); L(a,mix.inputs[6]); L(b,mix.inputs[7]); a=mix.outputs[2]
         [L(a,z) for z in out]
+
+
+def family(name, settings, looks, outputs, body, attributes=('wear', 'cavity', 'grime', 'damp'), tile=1., finish=None):
+    """Makes one shader group and a material for every look. `settings` is a list of (name, type, value), and the first is the main colour. A fourth item is the highest value, where that isn't 1. `body` gets (q, settings, attributes, map moved by a random amount for each object, map) and returns a value for each of `outputs`."""
+    g = bpy.data.node_groups.new(name, 'ShaderNodeTree'); I = g.interface
+    for n, t, d, *top in settings:
+        s = I.new_socket(n, in_out='INPUT', socket_type='NodeSocket' + t); s.default_value = d
+        if t == 'Float': s.min_value, s.max_value = 0., top[0] if top else 1.; s.subtype = 'NONE' if top else 'FACTOR'
+    kinds = {'Base Color': ('Colour', 'Color'), 'Metallic': ('Metal', 'Float'), 'Roughness': ('Roughness', 'Float'), 'Normal': ('Normal', 'Vector'), 'Coat Weight': ('Varnish', 'Float'), 'Sheen Weight': ('Sheen', 'Float'), 'Specular IOR Level': ('Reflection', 'Float')}
+    for o in outputs: I.new_socket(kinds[o][0], in_out='OUTPUT', socket_type='NodeSocket' + kinds[o][1])
+    q = Shade(g); gi = q.N('NodeGroupInput').outputs; out = q.N('NodeGroupOutput'); at = {a: q.N('ShaderNodeAttribute', attribute_name=a).outputs['Fac'] for a in attributes}
+    uv = q.N('ShaderNodeUVMap', uv_map='UVMap').outputs[0]; off = q.N('ShaderNodeVectorMath', operation='SCALE'); off.inputs[0].default_value = (13.7 * tile, 5.9 * tile, 3.1 * tile); q.put(q.N('ShaderNodeObjectInfo').outputs['Random'], off.inputs['Scale']); j = q.N('ShaderNodeVectorMath', operation='ADD'); q.put(uv, j.inputs[0]); q.put(off.outputs[0], j.inputs[1])
+    for i, v in enumerate(body(q, gi, at, j.outputs[0], uv)): q.put(v, out.inputs[i])
+    for look, vals in looks.items():
+        m = bpy.data.materials.new(look); m.use_nodes = True; t = m.node_tree; bs = t.nodes['Principled BSDF']; n = t.nodes.new('ShaderNodeGroup'); n.node_tree = g; n.name = n.label = name; n.location = (-320, 200); m.diffuse_color = (*vals[0], 1)
+        for s, w in zip(n.inputs, vals): s.default_value = (*w, 1) if isinstance(w, tuple) else w
+        for s, d in zip(n.outputs, outputs): t.links.new(s, bs.inputs[d])
+        if finish: finish(m, bs)
+        m.asset_mark(); m.use_fake_user = True
+
+
+def lift(q, high):   # turns heights in metres into bumps
+    b = q.N('ShaderNodeBump'); b.inputs['Strength'].default_value = 1.; b.inputs['Distance'].default_value = 1.; q.put(high, b.inputs['Height']); return b.outputs[0]
+
+
+def scratches(q, p, kinds):   # thin straight scratches. Each kind is (size along and across, turn, how many)
+    s = 0.
+    for size, turn, few in kinds: t = q.N('ShaderNodeVectorRotate', rotation_type='Z_AXIS'); q.put(p, t.inputs['Vector']); t.inputs['Angle'].default_value = turn; s = q.m('MAXIMUM', s, q.mul(q.ramp(q.noise(t.outputs[0], (*size, 1.), 2.), few, few + .08), q.ramp(q.noise(t.outputs[0], 14., 2.), .50, .66)))
+    return s

@@ -1,0 +1,23 @@
+"""Builds the Padded strap node group: a soft shoulder strap with bound edges and stitches. It's straight, or follows its own curve."""
+from shapes import common, follow, group, join, length_of, new, place, ready, swap
+
+NAME = 'Padded strap'
+MATERIALS = {'Cover': ((.014, .038, .12), 0, .6), 'Edge': ((.014, .014, .015), 0, .7), 'Thread': ((.3, .3, .3), 0, .8)}   # socket: (base colour, metallic, roughness), plain placeholders only
+
+
+def build():
+    g, I, S = group(NAME); d = 'DISTANCE'; f = 'FACTOR'; S(None, 'Length', 'Float', .40, .08, 2., d, 'Not used when the object is a curve: the strap then follows it from end to end'); S(None, 'Width', 'Float', .064, .02, .15, d); S(None, 'End width', 'Float', .034, .01, .15, d, 'At the far end'); S(None, 'Taper', 'Float', .35, .02, 1., f, 'How much of the strap narrows'); S(None, 'Thickness', 'Float', .013, .003, .04, d, 'At the middle of the padding'); S(None, 'Edge width', 'Float', .0075, .003, .02, d, 'Of the binding'); S(None, 'Sway', 'Float', .012, -.08, .08, d, 'Bends the middle to one side, as shoulder straps do'); S(None, 'Across', 'Vector', (1., 0., 0.), tip='The direction the width lies in, when it follows a curve'); S(None, 'Wrinkles', 'Float', .4, 0., 1., f); S(None, 'Stitch', 'Float', .0036, .002, .01, d, 'From one stitch to the next')
+    menu = common(I, S, MATERIALS); q, gi, add, mul, sub, div, sw, fine, mid = ready(g, menu); L = length_of(q, gi['Length']); hw = mul(gi['Width'], .5); he = q.mn(mul(gi['End width'], .5), hw); E = gi['Edge width']; T = gi['Thickness']; thin = .0021
+    half = lambda x: sub(hw, mul(sub(hw, he), q.ease(add(x, mul(L, .5)), mul(L, sub(1., gi['Taper'])), mul(L, .97)))); sway = lambda x: mul(gi['Sway'], q.m('SINE', mul(q.cl(add(div(x, L), .5)), 3.14159)))
+    def height(x, y, s):   # how far the padding stands up, on top (s = 1) and below
+        e = sub(half(x), q.ab(y)); inside = q.cl(div(sub(e, E), q.mx(sub(half(x), E), .001))); pad = q.pw(sub(1., q.pw(sub(1., inside), 2.6)), .55); ends = q.pw(q.cl(div(sub(sub(mul(L, .5), q.ab(x)), .004), .024)), .5); wr = mul(q.noise((x, y, s * 2.), (70., 26., 1.), 2., 5.), gi['Wrinkles'], .0011, pad, mid); return mul(s, add(thin / 2, mul(sub(T, thin), .62 if s > 0 else .38, pad, ends), wr))
+    c = q.N('GeometryNodeMeshCube'); c.inputs['Size'].default_value = (2., 2., 2.); q.L(q.mx(q.m('ROUND', div(L, fine(.0028, .008, .03))), 6.), c.inputs['Vertices X']); q.L(fine(31., 15., 7.), c.inputs['Vertices Y']); X, Y, Z = q.sep(q.here()); geo, K = q.keep(c.outputs[0], dict(u=X, v=Y, s=Z)); x = mul(K['u'], L, .5); v = K['v']; av = q.ab(v); f_ = fine(4 / 15, 2 / 7, 1 / 3); inn = sub(1., f_); wide = sub(half(x), E); y = mul(q.m('SIGN', v), sw(q.gt(av, add(inn, .001)), mul(wide, sub(1., q.pw(sub(1., q.cl(div(av, inn))), 1.25))), add(wide, mul(E, div(sub(av, inn), f_)))));   # one row of points lies exactly where the binding starts
+    up, dn = height(x, y, 1.), height(x, y, -1.); z = sw(q.gt(K['s'], 0.), dn, up); e = sub(half(x), q.ab(y))
+    geo = q.move(geo, q.xyz(x, add(y, sway(x)), z)); geo = q.store(geo, 'UVMap', q.xyz(x, add(y, mul(q.lt(K['s'], 0.), .31)), 0.), 'FLOAT2', 'CORNER'); geo = q.store(geo, 'cavity', mul(.55, q.gauss(div(sub(e, E), .0016)))); geo = q.store(geo, 'wear', q.cl(mul(gi['Edge wear'], add(q.gauss(div(e, .002)), mul(q.noise((x, y, 0.), 30., 2.), .5))))); band = q.lt(q.on_face(e), sub(E, .0001)); geo = q.paint(q.paint(geo, 'Cover'), 'Edge', band)
+    # a row of stitches along each edge, on both faces
+    count = q.mx(q.m('FLOOR', div(sub(L, .012), gi['Stitch'])), 1.); lines = []
+    for s in (-1., 1.):
+        for face in (1., -1.):
+            n = q.N('GeometryNodeMeshLine'); n.inputs['Offset'].default_value = (.001, 0., 0.); q.L(count, n.inputs['Count']); x = mul(sub(q.index(), mul(sub(count, 1.), .5)), gi['Stitch']); y = mul(s, sub(half(x), mul(E, .72))); lines.append(q.move(n.outputs[0], q.xyz(x, add(y, sway(x)), mul(face, thin / 2 + .00012))))
+    b = q.N('GeometryNodeMeshCube'); b.inputs['Size'].default_value = (1., 1., 1.); q.L(fine(5., 3., 2.), b.inputs['Vertices X']); q.L(fine(4., 2., 2.), b.inputs['Vertices Y']); q.L(fine(4., 2., 2.), b.inputs['Vertices Z']); X, Y, Z = q.sep(q.here()); r = sub(1., mul(X, X, 2.4)); rr = q.mx(q.m('SQRT', add(mul(Y, Y), mul(Z, Z))), 1e-6); big = q.mx(q.ab(Y), q.ab(Z)); k = div(big, rr); st = q.move(b.outputs[0], q.xyz(mul(X, gi['Stitch'], .74), mul(Y, k, r, .00090), mul(Z, k, r, .00080))); st = q.store(st, 'UVMap', q.xyz(X, Y, 0.), 'FLOAT2', 'CORNER'); thread = q.paint(place(q, join(q, *lines), st), 'Thread')
+    geo = follow(q, join(q, geo, swap(q, q.gt(q.lvl, 1.5), thread, None)), L, gi['Across']); q.finish(geo, 1., 1.); return g
