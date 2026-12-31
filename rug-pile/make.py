@@ -25,7 +25,7 @@ def build():
     cut = q.N('GeometryNodeSeparateGeometry', domain='FACE'); q.L(base, cut.inputs[0]); q.L(q.gt(q.named('pile'), .5), cut.inputs['Selection']); far = q.N('GeometryNodeExtrudeMesh', mode='FACES'); q.L(cut.outputs[0], far.inputs['Mesh']); q.L(mul(H, .8, sub(1., mul(gi['Flop'], .45))), far.inputs['Offset Scale']); far.inputs['Individual'].default_value = False   # from far away, one raised sheet
     flip = q.N('GeometryNodeFlipFaces'); q.L(cut.outputs[0], flip.inputs[0]); both = q.N('GeometryNodeJoinGeometry'); q.L(far.outputs[0], both.inputs[0]); q.L(flip.outputs[0], both.inputs[0]); weld = q.N('GeometryNodeMergeByDistance'); q.L(both.outputs[0], weld.inputs[0]); weld.inputs['Distance'].default_value = .00001
     sheet = q.store(q.store(weld.outputs[0], 'tone', rand(1, .44, .56), domain='FACE'), 'cavity', .12); X, Y, Z = q.sep(q.here()); sheet = q.store(sheet, 'UVMap', q.xyz(add(X, Z), add(Y, Z), 0.), 'FLOAT2', 'CORNER')
-    body = swap(q, q.gt(q.lvl, 1.5), body, sheet)
+    body = swap(q, q.gt(q.lvl, 1.5), body, q.store(sheet, 'shade', .61, domain='FACE')); geo = swap(q, q.gt(q.lvl, 1.5), geo, q.store(geo, 'shade', .48, domain='CURVE'))
     q.L(q.paint(swap(q, solid, geo, body), 'Yarn'), q.N('NodeGroupOutput').inputs[0]); return g
 
 
