@@ -295,6 +295,19 @@ def loft(q, rows, mat, sides):   # a rounded box whose outline changes from the 
     m = q.move(m, q.xyz(add(mul(way(X), sub(hw, c)), mul(X, c)), y, add(mul(add(lo, hi), .5), mul(way(Y), sub(mul(sub(hi, lo), .5), c)), mul(Y, c)))); X, Y, Z = q.sep(q.here()); return q.paint(q.store(m, 'UVMap', q.xyz(add(X, mul(Z, .5)), add(Y, Z), 0.), 'FLOAT2', 'CORNER'), mat)
 
 
+def flow(rows, between=3, first=0., last=0.):
+    """More rows for `loft`, on a smooth line through the ones given, which must be plain numbers with Y going up. It never swings past them. `first` and `last` are the roundness of the two ends."""
+    Y = [r[4] for r in rows]; n = len(rows); done = []; tops = [math.sin(math.pi / 2 * k / 4) for k in range(5)]
+    def slopes(v):
+        d = [(v[i + 1] - v[i]) / (Y[i + 1] - Y[i]) for i in range(n - 1)]; m = [d[0]] + [0. if d[i - 1] * d[i] <= 0 else 2 / (1 / d[i - 1] + 1 / d[i]) for i in range(1, n - 1)] + [d[-1]]; return m
+    M = [slopes([r[a] for r in rows]) for a in range(4)]
+    for i in range(n - 1):
+        w = Y[i + 1] - Y[i]
+        for k in range(between + 1 if i < n - 2 else between + 2): t = k / (between + 1); done.append(tuple((2 * t**3 - 3 * t**2 + 1) * rows[i][a] + (t**3 - 2 * t**2 + t) * w * M[a][i] + (3 * t**2 - 2 * t**3) * rows[i + 1][a] + (t**3 - t**2) * w * M[a][i + 1] for a in range(4)) + (Y[i] + t * w,))
+    def round_(row, r, way): return [(row[0] - r * (1 - s), row[1] + r * (1 - s), row[2] - r * (1 - s), max(row[3] - r * (1 - s), .0004), row[4] + way * r * (1 - math.sqrt(1 - s * s))) for s in tops]
+    keep = [r for r in done if Y[0] + first * 1.15 < r[4] < Y[-1] - last * 1.15]; return (round_(done[0], first, 1) if first else [done[0]]) + keep + (round_(done[-1], last, -1)[::-1] if last else [done[-1]])
+
+
 def end_on(q, geo, curve, last):   # puts a piece that stands on Z on the end of a curve, pointing away from it
     sc = q.N('GeometryNodeSampleCurve', mode='FACTOR'); q.L(curve, sc.inputs['Curves']); sc.inputs['Factor'].default_value = float(last); out = sc.outputs['Tangent'] if last else q.vm('SCALE', sc.outputs['Tangent'], scale=-1.); steep = q.gt(q.ab(q.sep(out)[2]), .8); ax = q.N('FunctionNodeAxesToRotation', primary_axis='Z', secondary_axis='Y'); q.L(out, ax.inputs[0]); q.L(q.xyz(0., steep, q.sub(1., steep)), ax.inputs[1]); t = q.N('GeometryNodeTransform'); q.L(geo, t.inputs[0]); q.L(sc.outputs['Position'], t.inputs['Translation']); q.L(ax.outputs[0], t.inputs['Rotation']); return t.outputs[0]
 

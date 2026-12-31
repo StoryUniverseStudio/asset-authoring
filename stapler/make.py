@@ -1,0 +1,30 @@
+"""Builds the Stapler node group: a base with its anvil, a steel channel full of staples, and a top that opens."""
+import math
+from shapes import boole, boxer, common, end, flow, group, join, lathe, loft, new, place, ready, rubbed, shift, spin, swap
+
+NAME = 'Stapler'
+MATERIALS = {'Body': ((.02, .02, .02), 0, .5), 'Metal': ((.6, .6, .6), 1, .3), 'Staples': ((.6, .6, .6), 1, .25), 'Pusher': ((.02, .02, .02), 0, .5), 'Pad': ((.02, .02, .02), 0, .85)}   # socket: (base colour, metallic, roughness), plain placeholders only
+
+
+def build():
+    g, I, S = group(NAME); d = 'DISTANCE'; S(None, 'Length', 'Float', .152, .09, .22, d, 'Front to back'); S(None, 'Raised', 'Float', .13, .035, 3.05, 'ANGLE', 'Of the top above the base. It is down for stapling, and right back for pinning to a board'); S(None, 'Top open', 'Float', 0., 0., 1.9, 'ANGLE', 'For putting in staples'); S(None, 'Staples left', 'Float', .7, 0., 1., 'FACTOR', '1 is a full channel')
+    menu = common(I, S, MATERIALS); q, gi, add, mul, sub, div, sw, fine, mid = ready(g, menu); box = boxer(q); L = gi['Length']; hl = mul(L, .5); neg = lambda v: mul(v, -1.); sides = fine(40., 20., 9.); ring = fine(48., 28., 12.); py, pz = sub(hl, .021), .0225; real = q.gt(1.5, q.lvl); at = lambda v: mul(L, v); front = add(neg(hl), .0035)
+    across = lambda geo, y, z: (lambda P: q.move(geo, q.xyz(P[2], add(P[1], y), sub(z, P[0]))))(q.sep(q.here()))
+    # the base: a flat foot that rises at the back into two cheeks round the pivot
+    def along_(s, a0, a, b0, b):   # the two ends keep their size, and the middle stretches
+        if s <= a0 + .012: return add(a, s - a0)
+        if s >= b0 - .012: return add(b, s - b0)
+        t = (s - a0 - .012) / (b0 - a0 - .024); return add(mul(add(a, .012), 1 - t), mul(add(b, -.012), t))
+    foot = loft(q, [(w, lo, hi, c, along_(y, -.076, neg(hl), .076, hl)) for w, lo, hi, c, y in flow([(.0168, .0022, .0098, .0032, -.076), (.0178, .0020, .0100, .0034, -.064), (.0172, .0020, .0100, .0034, -.030), (.0160, .0020, .0100, .0034, .008), (.0160, .0020, .0104, .0034, .034), (.0164, .0020, .0112, .0034, .052), (.0160, .0022, .0110, .0034, .076)], 2, .0030, .0030)], 'Body', ring)
+    pad = box((-.0135, .0135), (add(neg(hl), .008), sub(hl, .008)), (0., .0030), .0010, 'Pad'); cheeks = [box((s * .0128 - .0011, s * .0128 + .0011), (sub(py, .0125), add(py, .0115)), (.0090, .0290), .0010, 'Metal') for s in (-1, 1)]; pin = across(q.paint(lathe(q, [(0., .0158), (.62, .0158), (.90, .0153), (1., .0145), (1., .0138), (.72, .0138), (.72, -.0138), (1., -.0138), (1., -.0145), (.90, -.0153), (.62, -.0158), (0., -.0158)], .0036, sides), 'Metal'), py, pz)
+    ay = add(front, .0055); anvil = box((-.0110, .0110), (sub(ay, .0055), add(ay, .0135)), (.0094, .0110), .0005, 'Metal'); dents = [box((s * .0036 - .0031, s * .0036 + .0031), (sub(ay, .0010), add(ay, .0010)), (.0104, .02), .0006, 'Metal') for s in (-1, 1)]; anvil = swap(q, real, anvil, boole(q, anvil, dents)); spring = box((-.0045, .0045), (sub(py, .040), sub(py, .010)), (.0098, .0106), .0003, 'Metal')
+    # everything above turns on the pivot. It is made level, with the bottom of the channel at `lo`
+    lo, hi = .0158, .0262; outer = box((-.0076, .0076), (front, add(py, .006)), (lo, hi), .0006, 'Metal'); room = box((-.0068, .0068), (add(front, .0008), add(py, .010)), (add(lo, .0008), .05), .0003, 'Metal'); gate = box((-.0066, .0066), (add(front, .0008), add(front, .0015)), (.0, add(lo, .002)), 0., 'Metal'); channel = boole(q, outer, [room, gate])
+    full = sub(sub(py, .026), front); m = q.mx(q.m('ROUND', div(mul(full, gi['Staples left']), .00054)), 1.); some = q.gt(gi['Staples left'], .002); wire = lambda x, z: box(x, (-.00026, .00026), z, .00016, 'Staples'); one = join(q, wire((-.0064, .0064), (add(lo, .0068), add(lo, .0073))), wire((-.0064, -.0059), (add(lo, .0010), add(lo, .0070))), wire((.0059, .0064), (add(lo, .0010), add(lo, .0070))))
+    for n in [n for n in g.nodes if n.type == 'GROUP'][-3:]:   # there can be 150 staples half a millimetre thick, so they are never rounder than at Standard
+        [g.links.remove(l) for l in list(n.inputs['Level'].links)]; q.L(q.mx(q.lvl, 1.), n.inputs['Level'])
+    ln = q.N('GeometryNodeMeshLine'); ln.inputs['Offset'].default_value = (0., .00054, 0.); q.L(q.xyz(0., add(front, .0012), 0.), ln.inputs['Start Location']); q.L(m, ln.inputs['Count']); many = place(q, ln.outputs[0], one); last = add(front, .0010, mul(m, .00054)); block = box((-.0064, .0064), (add(front, .0010), last), (add(lo, .0010), add(lo, .0073)), .0002, 'Staples'); staples = swap(q, some, None, swap(q, q.gt(q.lvl, .5), many, block))
+    push = join(q, box((-.0060, .0060), (add(last, .0004), add(last, .0110)), (add(lo, .0011), add(lo, .0082)), .0008, 'Pusher'), box((-.0009, .0009), (add(last, .0100), sub(py, .003)), (add(lo, .0034), add(lo, .0052)), .0008, 'Metal'))
+    skin = [(w, lo, hi, c, along_(y, -.0725, front, .055, py)) for w, lo, hi, c, y in flow([(.0140, .0232, .0362, .0050, -.0785), (.0152, .0218, .0392, .0056, -.0700), (.0156, .0214, .0410, .0060, -.0560), (.0156, .0214, .0422, .0062, -.0360), (.0152, .0214, .0423, .0062, -.0120), (.0148, .0216, .0412, .0062, .0120), (.0146, .0218, .0390, .0058, .0340), (.0146, .0220, .0363, .0054, .0510), (.0142, .0222, .0325, .0048, .0705)], 2, .0035, .0035)]
+    top = loft(q, skin, 'Body', ring); hollow = box((-.0092, .0092), (sub(front, .0008), add(py, .0062)), (.01, .0312), .0010, 'Body'); ears = [box(((.0112 if s > 0 else -.03), (.03 if s > 0 else -.0112)), (sub(py, .0140), add(py, .03)), (.005, .0298), .0012, 'Body') for s in (-1, 1)]; top = swap(q, real, top, boole(q, top, [hollow, *ears])); ram = box((-.0062, .0062), (add(front, .0009), add(front, .0014)), (add(lo, .0085), .0335), 0., 'Metal'); lid = join(q, top, swap(q, real, None, ram))
+    axis = (1., 0., 0.); pivot = (0., py, pz); up = neg(gi['Raised']); lid = spin(q, lid, axis, neg(gi['Top open']), pivot); arm = spin(q, join(q, channel, staples, push, lid), axis, up, pivot); end(q, rubbed(q, join(q, foot, pad, *cheeks, pin, anvil, spring, arm), gi['Edge wear'])); return g

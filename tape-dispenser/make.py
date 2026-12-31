@@ -1,0 +1,30 @@
+"""Builds the Tape dispenser node group: a weighted plastic base, a roll of tape on its hub, and a toothed steel cutter."""
+import math
+from shapes import boole, boxer, common, end, flow, group, join, lathe, loft, new, ready, rubbed, shift, swap
+
+NAME = 'Tape dispenser'
+MATERIALS = {'Body': ((.02, .02, .02), 0, .5), 'Hub': ((.05, .05, .05), 0, .5), 'Tape': ((.75, .72, .60), 0, .3), 'Cutter': ((.6, .6, .6), 1, .3), 'Pad': ((.02, .02, .02), 0, .85)}   # socket: (base colour, metallic, roughness), plain placeholders only
+
+
+def build():
+    g, I, S = group(NAME); d = 'DISTANCE'; S(None, 'Length', 'Float', .152, .11, .24, d, 'Front to back'); S(None, 'Tape width', 'Float', .019, .010, .050, d); S(None, 'Tape left', 'Float', .8, 0., 1., 'FACTOR', '0 is an empty hub, and 1 is a new roll'); S(None, 'Pulled out', 'Float', .004, 0., .06, d, 'How far the tape sticks out past the cutter'); S(None, 'Roll turned', 'Float', 0., -100., 100., 'ANGLE')
+    menu = common(I, S, MATERIALS); q, gi, add, mul, sub, div, sw, fine, mid = ready(g, menu); box = boxer(q); L, tw = gi['Length'], gi['Tape width']; hl = mul(L, .5); wall = add(mul(tw, .5), .0022); hw = add(wall, .0052); sides = fine(96., 40., 16.); cy, cz = mul(L, .10), .0365; left = gi['Tape left']
+    side = lambda geo, r=0.: (lambda P: q.move(geo, q.xyz(P[2], add(P[1], cy), add(mul(P[0], -1.), cz))))(q.sep(q.here()))   # a round piece on Z goes across the dispenser
+    at = lambda v: mul(L, v)
+    rows = flow([(-.0002, .0262, .0436, .0040, -.076), (0., .0190, .0434, .0045, -.0700), (0., .0110, .0425, .0045, -.0620), (0., .0050, .0408, .0045, -.0520), (0., .0024, .0386, .0045, -.0400), (0., .0022, .0378, .0045, -.0260), (0., .0022, .0395, .0045, -.0100), (0., .0022, .0432, .0045, .0050), (0., .0022, .0446, .0045, .0170), (0., .0022, .0432, .0045, .0310), (0., .0022, .0385, .0045, .0450), (0., .0026, .0310, .0045, .0590), (0., .0040, .0235, .0045, .0690), (-.0004, .0060, .0195, .0045, .0760)], 2, .0022, .0045); rows = [(add(hw, w), lo, hi, c, at(y / .152)) for w, lo, hi, c, y in rows]
+    body = loft(q, rows, 'Body', fine(56., 28., 16.)); well = box((mul(wall, -1.), wall), (at(-.285), at(.36)), (.0062, .10), .0030, 'Body'); slot = box((sub(mul(wall, -1.), .0030), add(wall, .0030)), (sub(cy, .0034), add(cy, .0034)), (sub(cz, .0036), .10), .0010, 'Body'); body = boole(q, body, [well, slot]); pad = box((sub(.003, hw), sub(hw, .003)), (at(-.29), at(.40)), (0., .0030), .0010, 'Pad')
+    h = mul(tw, .5); core = .0127; hub = lathe(q, [(0., add(wall, .0020)), (.24, add(wall, .0020)), (.24, h), (.90, h), (.96, sub(h, .0005)), (.96, sub(.0005, h)), (.90, mul(h, -1.)), (.24, mul(h, -1.)), (.24, sub(-.0020, wall)), (0., sub(-.0020, wall))], core, sides)
+    spokes = [q.paint(boole(q, hub, [shift(q, lathe(q, [(0., .05), (1., .05), (1., -.05), (0., -.05)], .0028, fine(32., 16., 7.)), .0078 * math.cos(k * math.tau / 5), .0078 * math.sin(k * math.tau / 5), 0.) for k in range(5)]), 'Hub')][0]; plain = q.paint(hub, 'Hub'); hub = swap(q, q.gt(q.lvl, 1.5), spokes, plain)
+    R = q.m('SQRT', add(core * core, .0018 * core, mul(left, .0285 ** 2 - core * core - .0018 * core))); outer = add(core, .0012); ring = lambda r0, r1, w, mat: q.paint(lathe_ring(q, r0, r1, w, sides), mat); card = ring(core * .955, outer, h, 'Hub'); roll = ring(sub(outer, .0001), q.mx(R, add(outer, .0003)), sub(h, .0003), 'Tape'); full = q.gt(left, .001)
+    turned = join(q, hub, card, swap(q, full, None, roll)); X, Y, Z = q.sep(q.here()); an = gi['Roll turned']; co, si = q.m('COSINE', an), q.m('SINE', an); turned = side(q.move(turned, q.xyz(sub(mul(X, co), mul(Y, si)), add(mul(X, si), mul(Y, co)), Z)))
+    # the tape leaves the top of the roll and touches the cutter
+    ty, tz = at(-.497), .0452; dy, dz = sub(ty, cy), tz - cz; far = q.m('SQRT', add(mul(dy, dy), dz * dz)); lean = sub(q.m('ARCTAN2', dz, dy), q.m('ARCCOSINE', div(R, far))); sy, sz = add(cy, mul(R, q.m('COSINE', lean))), add(cz, mul(R, q.m('SINE', lean))); run = q.m('SQRT', add(mul(sub(ty, sy), sub(ty, sy)), mul(sub(tz, sz), sub(tz, sz)))); uy, uz = div(sub(ty, sy), run), div(sub(tz, sz), run); out = gi['Pulled out']; teeth = 15
+    wave = lambda x: q.m('PINGPONG', mul(add(div(x, mul(tw, 1.14)), .5), float(teeth)), .5)
+    c = q.N('GeometryNodeMeshCube'); c.inputs[0].default_value = (1., 1., 1.); q.L(fine(53., 27., 2.), c.inputs[1]); q.L(fine(20., 10., 5.), c.inputs[2]); c.inputs[3].default_value = 2; X, Y, Z = q.sep(q.here()); x = mul(X, sub(tw, .0006)); s = sub(.5, Y); long = add(run, out, mul(wave(x), .0020, mid)); l = mul(s, long); past = q.mx(sub(l, run), 0.); droop = mul(past, past, 7.); strip, K = q.keep(c.outputs[0], dict(x=x, y=add(sy, mul(l, uy)), z=add(sub(add(sz, mul(l, uz)), droop), mul(Z, .00012)), l=l)); strip = q.move(strip, q.xyz(K['x'], K['y'], K['z'])); strip = swap(q, full, None, q.paint(q.store(strip, 'UVMap', q.xyz(K['x'], K['l'], 0.), 'FLOAT2', 'CORNER'), 'Tape'))
+    c = q.N('GeometryNodeMeshCube'); c.inputs[0].default_value = (1., 1., 1.); q.L(fine(teeth * 2 + 1., teeth * 2 + 1., 2.), c.inputs[1]); c.inputs[2].default_value = 4; c.inputs[3].default_value = 2; X, Y, Z = q.sep(q.here()); x = mul(X, tw, 1.14); i = q.m('ROUND', mul(add(Y, .5), 3.)); front = sub(sub(at(-.500), .0004), mul(wave(x), .0034, mid)); y = q.pick(i, front, sub(at(-.500), .0002), at(-.488), at(-.462)); z = add(q.pick(i, .0450, .0444, .0436, .0434), mul(q.gt(Z, 0.), .0006)); cutter, K = q.keep(c.outputs[0], dict(x=x, y=y, z=z)); cutter = q.move(cutter, q.xyz(K['x'], K['y'], K['z'])); cutter = q.paint(q.store(cutter, 'UVMap', q.xyz(K['x'], add(K['y'], K['z']), 0.), 'FLOAT2', 'CORNER'), 'Cutter')
+    end(q, rubbed(q, join(q, body, pad, turned, strip, cutter), gi['Edge wear'])); return g
+
+
+def lathe_ring(q, r0, r1, h, sides):   # a ring on the Z axis, with small rounded corners
+    e = .0002; sub, mul, add = q.sub, q.mul, q.add; low = mul(h, -1.); rows = [(r0, sub(h, e)), (add(r0, e), h), (sub(r1, e), h), (r1, sub(h, e)), (r1, add(low, e)), (sub(r1, e), low), (add(r0, e), low), (r0, add(low, e)), (r0, sub(h, e))]
+    return lathe(q, rows, 1., sides)
