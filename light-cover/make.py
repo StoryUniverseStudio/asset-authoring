@@ -31,8 +31,31 @@ def group():
     return g
 
 
+#             name: colour, how milky it is, how rough it is
+THROUGH = {'Milky light diffuser': ((.950, .955, .940), .80, .35), 'Clear light diffuser': ((.965, .975, .970), .06, .16)}
+
+
+def diffuser():
+    """A cover that shows the tubes behind it. Light rays from the tubes go straight through, so that a room lights up cleanly, and only what the camera sees is blurred."""
+    g = bpy.data.node_groups.new('Light diffuser', 'ShaderNodeTree'); I = g.interface
+    for n, t, d in (('Colour', 'Color', (.95, .955, .94, 1)), ('Milky', 'Float', .80), ('Roughness', 'Float', .35), ('Dust', 'Float', .15), ('Yellowing', 'Float', .05)):
+        s = I.new_socket(n, in_out='INPUT', socket_type='NodeSocket' + t); s.default_value = d
+        if t == 'Float': s.min_value, s.max_value, s.subtype = 0., 1., 'FACTOR'
+    I.new_socket('Surface', in_out='OUTPUT', socket_type='NodeSocketShader'); q = Shade(g); gi = q.N('NodeGroupInput').outputs; grime = q.N('ShaderNodeAttribute', attribute_name='grime').outputs['Fac']; uv = q.N('ShaderNodeUVMap', uv_map='UVMap').outputs[0]
+    dust = q.cl(q.mul(gi['Dust'], q.add(grime, q.mul(q.ramp(q.noise(uv, 5., 3.), .40, .75), .55), q.mul(q.ramp(q.noise(uv, 90., 3.), .55, .7), .25)))); col = q.mix(gi['Yellowing'], gi['Colour'], (.86, .72, .42)); col = q.mix(q.mul(dust, .5), col, (.40, .36, .28)); rough = q.cl(q.add(gi['Roughness'], q.mul(dust, .3)))
+    def shader(kind, colour, **k):
+        n = q.N('ShaderNodeBsdf' + kind); q.put(colour, n.inputs['Color' if 'Color' in n.inputs else 'Base Color']); [q.put(v, n.inputs[a.replace('_', ' ')]) for a, v in k.items()]; return n.outputs[0]
+    def blend(f, a, b): n = q.N('ShaderNodeMixShader'); q.put(f, n.inputs[0]); q.put(a, n.inputs[1]); q.put(b, n.inputs[2]); return n.outputs[0]
+    milk = blend(.30, shader('Translucent', col), shader('Diffuse', col)); clear = shader('Refraction', col, Roughness=rough, IOR=1.49); fres = q.N('ShaderNodeFresnel'); fres.inputs['IOR'].default_value = 1.49; seen = blend(fres.outputs[0], blend(gi['Milky'], clear, milk), shader('Glossy', (.95, .95, .95, 1.), Roughness=q.add(.06, q.mul(rough, .6))))
+    path = q.N('ShaderNodeLightPath').outputs; past = q.m('MAXIMUM', path['Is Shadow Ray'], path['Is Diffuse Ray']); q.put(blend(past, seen, shader('Transparent', q.mix(q.mul(gi['Milky'], .12), col, (0., 0., 0.)))), q.N('NodeGroupOutput').inputs[0]); return g
+
+
 def build():
-    g = group()
+    g = group(); see = diffuser()
+    for name, vals in THROUGH.items():
+        m = bpy.data.materials.new(name); m.use_nodes = True; t = m.node_tree; t.nodes.remove(t.nodes['Principled BSDF']); n = t.nodes.new('ShaderNodeGroup'); n.node_tree = see; n.name = n.label = 'Light diffuser'; m.diffuse_color = (*vals[0], 1)
+        for s, w in zip(n.inputs, vals): s.default_value = (*w, 1) if isinstance(w, tuple) else w
+        t.links.new(n.outputs[0], t.nodes['Material Output'].inputs['Surface']); m.asset_mark(); m.use_fake_user = True
     for name, vals in LOOKS.items():
         m = bpy.data.materials.new(name); m.use_nodes = True; t = m.node_tree; bs = t.nodes['Principled BSDF']; n = t.nodes.new('ShaderNodeGroup'); n.node_tree = g; n.name = n.label = NAME; n.location = (-320, 200); m.diffuse_color = (*vals[0], 1)
         for s, w in zip(n.inputs, vals): s.default_value = (*w, 1) if isinstance(w, tuple) else w

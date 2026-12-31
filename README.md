@@ -54,6 +54,7 @@ This was made with AI assistance, using **Claude Opus 5.6** by [Anthropic](https
 
 ## Versions
 
+- **1.6.0:** added Ceiling light body, Fluorescent glass, Fluorescent tube and Tube holder. Light cover also makes two diffusers. The script for the old one-piece Ceiling light is gone, because it's now a recipe
 - **1.5.0:** added the script for Loose hair
 - **1.4.0:** added the scripts for Digit display, Microwave body, Microwave keypad, Microwave turntable and Perforated metal. Alarm clock now links to Digit display
 - **1.3.0:** scripts for the twelve parts of Human head, with what they share in `human`. The body, teeth and tongue need MakeHuman's CC0 files
