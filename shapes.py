@@ -17,7 +17,28 @@ class Nodes:
         n = self.g.nodes.new(t); self.n += 1; n.name = f'{self.n}'; n.location = ((self.n % 40) * 190, -(self.n // 40) * 320)
         for a, b in k.items(): setattr(n, a, b)
         return n
-    def L(self, a, b): self.g.links.new(a, b) if hasattr(a, "links") else self.put(a, b)   # plain numbers work too
+    def L(self, a, b): self.g.links.new(self.near(a), b) if hasattr(a, "links") else self.put(a, b)   # plain numbers work too
+    caught = None
+    def near(self, a):   # inside a sum of its own, anything from outside comes in through its inputs
+        if self.caught is None or a.id_data == self.g: return a
+        key = a.as_pointer()
+        if key not in self.caught:
+            s = self.g.interface.new_socket(f'From outside {len(self.caught) + 1}', in_out='INPUT', socket_type=self.kind(a)); self.caught[key] = (a, s.identifier)
+        i = self.caught[key][1]; return next(o for o in self.door.outputs if o.identifier == i)
+    @staticmethod
+    def kind(a): return {'VALUE': 'NodeSocketFloat', 'INT': 'NodeSocketInt', 'BOOLEAN': 'NodeSocketBool', 'VECTOR': 'NodeSocketVector', 'MENU': 'NodeSocketMenu'}[a.type]
+    def apart(self, name, count, make):
+        """Puts a long sum in a small node group of its own, for one that is used many times. `make` takes `count` numbers and gives back a list. Returns something to call in the same way. It may use anything already worked out outside. Blender goes through the whole graph after every change, so this saves a lot of time."""
+        keep = (self.g, self.n, self.gi, self.made, self.caught, getattr(self, 'door', None)); g = bpy.data.node_groups.new(name, 'GeometryNodeTree'); ins = [g.interface.new_socket(f'Number {i + 1}', in_out='INPUT', socket_type='NodeSocketFloat').identifier for i in range(count)]
+        self.g, self.n, self.made, self.caught = g, 0, {}, {}; self.door = self.N('NodeGroupInput')
+        try:
+            out = make(*[next(o for o in self.door.outputs if o.identifier == i) for i in ins]); [g.interface.new_socket(f'Result {i + 1}', in_out='OUTPUT', socket_type='NodeSocketFloat') for i in range(len(out))]; end = self.N('NodeGroupOutput'); [self.put(v, end.inputs[i]) for i, v in enumerate(out)]; caught = list(self.caught.values())
+        finally: self.g, self.n, self.gi, self.made, self.caught, self.door = keep
+        def use(*a):
+            def new():
+                n = self.N('GeometryNodeGroup', node_tree=g); at = {s.identifier: s for s in n.inputs}; [self.put(v, at[i]) for v, i in zip(a, ins)]; [self.put(v, at[i]) for v, i in caught]; return n.outputs
+            return self.once(('apart', name, *a), new)
+        return use
     def put(self, v, s):
         if isinstance(v, (int, float, tuple)): s.default_value = int(v) if s.type == 'INT' else bool(v) if s.type == 'BOOLEAN' else v
         else: self.L(v, s)
