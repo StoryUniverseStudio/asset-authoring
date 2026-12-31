@@ -54,6 +54,7 @@ This was made with AI assistance, using **Claude Opus 5.6** by [Anthropic](https
 
 ## Versions
 
+- **1.4.0:** added the scripts for Digit display, Microwave body, Microwave keypad, Microwave turntable and Perforated metal. Alarm clock now links to Digit display
 - **1.3.0:** scripts for the twelve parts of Human head, with what they share in `human`. The body, teeth and tongue need MakeHuman's CC0 files
 - **1.2.0:** scripts for LED display and Alarm clock
 - **1.1.0:** scripts for Mirror glass and Mirror pane

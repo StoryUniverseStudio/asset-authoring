@@ -4,7 +4,7 @@ from shapes import boole, boxer, common, end, group, join, lathe, new, plate, re
 
 NAME = 'Alarm clock'
 MATERIALS = {'Case': ((.03, .03, .032), 0, .45), 'Buttons': ((.16, .16, .165), 0, .45), 'Trim': ((.008, .008, .008), 0, .6), 'Window': ((.012, .006, .006), 0, .08), 'Digits': ((1., .03, .01), 0, .3), 'Unlit': ((.02, .015, .015), 0, .1), 'Print': ((.75, .75, .72), 0, .5), 'Button print': ((.02, .02, .02), 0, .5), 'Window print': ((.75, .75, .72), 0, .5)}   # socket: (base colour, metallic, roughness), plain placeholders only
-BARS = (63, 6, 91, 79, 102, 109, 125, 7, 127, 111, 0)   # which of the seven bars are lit for 0 to 9, and for nothing
+LINKED = (('digit-display', 'Digit display'),)   # linked, and passed to build()
 
 
 def text(q, words, size, mat):   # flat letters, facing up, with their middle at the origin
@@ -17,7 +17,7 @@ def many(q, corners, count):   # flat shapes, and the number of each one
     c = q.N('GeometryNodeMeshCircle', fill_type='NGON'); c.inputs['Vertices'].default_value = corners; c.inputs['Radius'].default_value = 1.; d = q.N('GeometryNodeDuplicateElements', domain='FACE'); q.L(c.outputs[0], d.inputs['Geometry']); d.inputs['Amount'].default_value = count; return d.outputs['Geometry'], d.outputs['Duplicate Index']
 
 
-def build():
+def build(digit_display):
     g, I, S = group(NAME); d = 'DISTANCE'
     S(None, 'Hour', 'Int', 7, 0, 23, tip='From 0 to 23, so 13 shows 1 with the PM light on'); S(None, 'Minute', 'Int', 0, 0, 59); S(None, '24 hour', 'Bool', False, tip='Shows 13:00 instead of 1:00 with the PM light'); S(None, 'Alarm light', 'Bool', True); S(None, 'Display on', 'Bool', True)
     S(None, 'Width', 'Float', .2, .13, .3, d); S(None, 'Depth', 'Float', .13, .08, .2, d); S(None, 'Height', 'Float', .07, .045, .12, d); S(None, 'Digit height', 'Float', .023, .01, .06, d, 'Made smaller if the window is too small for it'); S(None, 'Lean', 'Float', .17, 0., .5, 'ANGLE', 'How far the front tilts back')
@@ -36,15 +36,13 @@ def build():
     front = lambda geo, x, z, out=0.: q.move(geo, q.xyz(add(q.sep(q.here())[0], x), sub(add(neg(hd), 0.), add(q.sep(q.here())[2], out)), add(q.sep(q.here())[1], z)))
     x0, x1 = add(neg(hw), .0085), sub(hw, add(.0085, mul(radio, .041))); z0, z1 = mul(H, .235), sub(H, mul(H, .125)); cx, cz, ww, wh = mul(add(x0, x1), .5), mul(add(z0, z1), .5), sub(x1, x0), sub(z1, z0); half = lambda v: (mul(v, -.5), mul(v, .5))
     window = [front(P(half(add(ww, .0012)), half(add(wh, .0012)), (-.001, .00015), .0036, .0001, .0001, 'Trim'), cx, cz), front(P(half(ww), half(wh), (-.001, .0009), .003, .0001, .0005, 'Window'), cx, cz)]
-    dh = q.mn(gi['Digit height'], q.mn(mul(wh, .74), div(sub(ww, .034), 3.35))); tall = mul(dh, .88); wide = mul(dh, .44); thick = mul(dh, .125); gap = mul(dh, .028); mx_ = add(cx, .006)
-    on, full24 = gi['Display on'], gi['24 hour']; hour = gi['Hour']; h12 = add(q.m('FLOORED_MODULO', add(hour, 11.), 12.), 1.); shown = sw(full24, h12, hour); tens = q.m('FLOOR', div(add(shown, .01), 10.)); first = sw(mul(sub(1., full24), q.lt(tens, .5)), tens, 10.); minute = gi['Minute']; m10 = q.m('FLOOR', div(add(minute, .01), 10.)); nums = [first, sub(shown, mul(tens, 10.)), m10, sub(minute, mul(m10, 10.))]
-    geo, i = many(q, 6, 28); at = q.m('FLOOR', div(add(i, .01), 7.)); bar = q.m('ROUND', sub(i, mul(at, 7.))); lies = q.pick(bar, 1, 0, 0, 1, 0, 0, 1); bx = mul(q.pick(bar, 0, .5, .5, 0, -.5, -.5, 0), wide); bz = mul(q.pick(bar, .5, .25, -.25, -.5, -.25, .25, 0), tall); long = sub(sw(lies, mul(tall, .5), wide), gap)
-    X, Y, Z = q.sep(q.here()); u = mul(q.m('SIGN', X), sub(mul(long, .5), mul(q.lt(q.ab(X), .75), thick, .5))); v = mul(q.m('SIGN', Y), q.gt(q.ab(Y), .1), thick, .5); lx, lz = add(bx, sw(lies, neg(v), u)), add(bz, sw(lies, u, v)); slant = .13
-    number = q.pick(at, *nums); lit = q.m('FLOORED_MODULO', q.m('FLOOR', div(add(q.pick(number, *BARS), .01), q.pw(2., bar))), 2.); pos = q.xyz(add(lx, mul(lz, slant), mul(q.pick(at, -1.375, -.575, .575, 1.375), dh)), lz, 0.)
-    kept = q.N('GeometryNodeCaptureAttribute', domain='FACE'); kept.capture_items.new('FLOAT', 'lit'); q.L(geo, kept.inputs[0]); q.put(mul(lit, on), kept.inputs['lit']); geo = q.move(kept.outputs[0], pos); X, Y, Z = q.sep(q.here()); geo = q.store(geo, 'UVMap', q.xyz(X, Y, 0.), 'FLOAT2', 'CORNER'); geo = q.paint(q.paint(geo, 'Unlit'), 'Digits', q.gt(kept.outputs['lit'], .5)); digits = front(geo, mx_, cz, .00094)
-    # round lights: two between the hours and minutes, then PM and the alarm
-    geo, i = many(q, 20, 4); lx0 = sub(add(x0, .0115), mx_); high = mul(wh, .24); on4 = mul(q.pick(i, 1, 1, mul(sub(1., full24), q.gt(hour, 11.5)), gi['Alarm light']), on); kept = q.N('GeometryNodeCaptureAttribute', domain='FACE'); kept.capture_items.new('FLOAT', 'lit'); q.L(geo, kept.inputs[0]); q.put(on4, kept.inputs['lit'])
-    size = q.pick(i, mul(dh, .06), mul(dh, .06), .0011, .0011); X, Y, Z = q.sep(q.here()); geo = q.move(kept.outputs[0], q.xyz(add(mul(X, size), q.pick(i, mul(dh, .028), mul(dh, -.028), lx0, lx0)), add(mul(Y, size), q.pick(i, mul(dh, .21), mul(dh, -.21), high, neg(high))), 0.)); lights = front(q.paint(q.paint(geo, 'Unlit'), 'Digits', q.gt(kept.outputs['lit'], .5)), mx_, cz, .00094)
+    dh = q.mn(gi['Digit height'], q.mn(mul(wh, .74), div(sub(ww, .034), 3.35))); mx_ = add(cx, .006); on, full24, hour = gi['Display on'], gi['24 hour'], gi['Hour']; h12 = add(q.m('FLOORED_MODULO', add(hour, 11.), 12.), 1.)
+    n = q.N('GeometryNodeGroup'); n.node_tree = digit_display
+    for k, v in (('Left number', sw(full24, h12, hour)), ('Right number', gi['Minute']), ('First zero', full24), ('On', on), ('Digit height', dh), ('Digits', gi['Digits']), ('Unlit', gi['Unlit'])): q.put(v, n.inputs[k])
+    digits = shift(q, n.outputs[0], mx_, sub(neg(hd), .00094), cz)
+    # round lights: PM and the alarm
+    geo, i = many(q, 20, 2); lx0 = sub(add(x0, .0115), mx_); high = mul(wh, .24); on2 = mul(q.pick(i, mul(sub(1., full24), q.gt(hour, 11.5)), gi['Alarm light']), on); kept = q.N('GeometryNodeCaptureAttribute', domain='FACE'); kept.capture_items.new('FLOAT', 'lit'); q.L(geo, kept.inputs[0]); q.put(on2, kept.inputs['lit'])
+    X, Y, Z = q.sep(q.here()); geo = q.move(kept.outputs[0], q.xyz(add(mul(X, .0011), lx0), add(mul(Y, .0011), q.pick(i, high, neg(high))), 0.)); lights = front(q.paint(q.paint(geo, 'Unlit'), 'Digits', q.gt(kept.outputs['lit'], .5)), mx_, cz, .00094)
     # tuning knob on the front, with its scale, and the volume wheel on the side
     kx, kz, kr = sub(hw, .0262), cz, q.mn(.0135, mul(wh, .30)); turn = mul(sub(gi['Dial'], .5), -4.7); knob = q.paint(lathe(q, [(0., .0098), (.80, .0098), (.90, .0094), (.96, .0084), (1., .0018), (1., -.001), (0., -.001)], kr, fine(216., 72., 16.)), 'Buttons')
     X, Y, Z = q.sep(q.here()); ang = q.m('ARCTAN2', Y, X); r = q.m('SQRT', add(mul(X, X), mul(Y, Y))); rib = add(1., mul(q.gt(r, mul(kr, .93)), real, -.018, q.gt(q.m('SINE', add(mul(ang, 54.), .785)), 0.))); knob = q.move(knob, q.xyz(mul(X, rib), mul(Y, rib), Z)); mark = P(half(.0011), (mul(kr, .42), mul(kr, .84)), (.0095, .0099), .0004, .0001, .0001, 'Button print'); knob = join(q, knob, mark); X, Y, Z = q.sep(q.here()); c, s = q.m('COSINE', turn), q.m('SINE', turn); knob = q.move(knob, q.xyz(sub(mul(X, c), mul(Y, s)), add(mul(X, s), mul(Y, c)), Z))
