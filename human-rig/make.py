@@ -90,7 +90,7 @@ def body_motion(names):   # works out how each point of the skin moves: a turn a
         r = more(r, r1 * a); v = more(v, t.scale(v1, a.s)); e = more(e, dot(T, v1) * -.5 * a); w = more(w, t.scale(t.add(t.scale(T, r1.s), t.v('CROSS_PRODUCT', T, v1)), (a * .5).s)); plain = more(plain, t.scale(N('FunctionNodeTransformPoint', (P, sample(t, g, A('whole', 'FLOAT4X4'), i, 'FLOAT4X4'))), share))
     u = unit(t, q, r, v, e, w); bent = t.add(spin(t, u[0], u[1], P), slide(t, *u)); extra = t.scale(t.v('SUBTRACT', plain, bent), A('ease')); skin = lambda op: t.m(op, N('GeometryNodeInputIndex'), SKIN - .5)
     low = t.g.nodes.new('GeometryNodeAttributeStatistic'); low.data_type = 'FLOAT'; low.domain = 'POINT'; on = lambda ss, n: next(s for s in ss if s.name == n and s.enabled); t.put(t['Geometry'], low.inputs['Geometry']); t.put(skin('LESS_THAN'), low.inputs['Selection']); t.put(t.split(t.add(bent, extra))['Z'], on(low.inputs, 'Attribute'))
-    extra = t.add(extra, t.xyz(0., 0., (X(q, on(low.outputs, 'Min')) * X(q, t['On the floor']) * -1.).s)); g = t['Geometry']
+    floor = t.xyz(0., 0., (X(q, on(low.outputs, 'Min')) * X(q, t['On the floor']) * -1.).s); extra = t.add(extra, floor); g = store(t, t['Geometry'], 'floor', floor, V)   # how far that is, for a skeleton that has to come along
     for n, x, k in (('m plain', extra, V), ('m qw', r, 'FLOAT'), ('m qv', v, V), ('m dw', e, 'FLOAT'), ('m dv', w, V)): g = store(t, g, n, x, k)
     return t.done(N('GeometryNodeDeleteGeometry', {'Geometry': g, 'Selection': skin('GREATER_THAN')}))
 
