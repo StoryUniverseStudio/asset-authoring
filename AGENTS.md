@@ -23,7 +23,7 @@ It has no command line, no saving and no file paths. `build.py` does all of that
 ## Change a design
 
 1. Change its `make.py`, then run `build.py`. Never change the Blender file by hand.
-2. Keep names, settings, starting values, slots and origins the same, and add new settings switched off. Other files depend on them.
+2. Keep names, settings, starting values, slots and origins the same, and add new settings switched off. Other files depend on them. **Make a new setting after all the others, then move it into place.** Otherwise files that link to the part read the wrong settings. [README.md](README.md#adding-a-setting-to-a-part) shows how, and `build.py` stops if a number has changed.
 3. Make a few of its presets with `compile.py` from asset-format, at all three levels, and look at renders from close up and from a few metres away.
 4. Release the asset's repository as the shared guide says. Then commit this repository too, and name the asset in the message.
 

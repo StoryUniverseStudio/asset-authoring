@@ -35,6 +35,19 @@ This writes `mug/Mug.blend`. `--library` is the folder where the repositories si
 
 Materials made from photographs aren't here. Their Blender file is the original, and their readmes say where the pictures come from.
 
+## Adding a setting to a part
+
+Files that link to a part remember each setting by a number, not by its name. Blender gives out the numbers in the order that settings are made. A new setting in the middle would shift all the ones after it, and every file that uses the part would then read the wrong values.
+
+So in `make.py`, **make new settings after all the others**, then put each one where it should appear:
+
+```python
+new = S(None, 'Across in the middle', 'Bool', False)
+I.move_to_parent(new, panel, 2)   # the panel, and its place in it
+```
+
+Never remove a setting and give its place to another. `build.py` compares the numbers with the file it's about to replace, and stops if any have changed. `--renumber` turns that off, and is only for a part that nobody has yet.
+
 ## Where everything belongs
 
 - **A design** is a `make.py` here.
@@ -54,6 +67,7 @@ This was made with AI assistance, using **Claude Opus 5.6** by [Anthropic](https
 
 ## Versions
 
+- **1.17.0:** `build.py` stops if a part's settings would change number, which mixes up the saved settings of files that link to it. The readme says how to add a setting safely
 - **1.16.0:** Loose hair can be tucked behind the ears and the shoulders
 - **1.15.0:** Loose hair can rest on a collection of other things, such as a desk
 - **1.14.0:** the Human rig's Body motion stores how far the floor is
