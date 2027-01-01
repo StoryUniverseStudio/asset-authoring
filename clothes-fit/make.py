@@ -1,0 +1,184 @@
+"""Builds Clothes fit: the node groups that put a garment on someone. A garment starts on the standard body, in the same places as the body's 'rest' positions."""
+import bpy
+from clothes import foot
+from human import nodes
+from human.files import offer
+from human.sums import Sums, X
+
+NAME = 'Clothes fit'
+SLOTS=9
+def wear(name='Wear'):
+    """Carries a garment from the standard body to the wearer, cuts it to fit, and lets it settle: first the whole hang, on a coarse stiff cloth, then the creases, on a finer and softer one."""
+    t=nodes.Tree(name); q=Sums(t.g); q.tree=t; V='FLOAT_VECTOR'; N=lambda k,i=None,o=0,**p:t.node(k,i or {},o,**p); v,P=t.v,lambda:N('GeometryNodeInputPosition'); F=lambda n:X(q,t.attr(n,'FLOAT')); S=lambda n:X(q,t[n]); Nor=lambda:N('GeometryNodeInputNormal')
+    for n in('Body','Unbent body','Worn over'): t.setting(n,'Object')
+    for n,d,a,b in(('Fits the wearer',1.,0,1),('Looseness',1.,.8,1.5),('Fall',.00004,0,.01),('Gap',.006,0,.05),('Grip',.6,0,1),('Squash',.3,0,1),('Floor',1.,0,1),('Sole height',0.,0,.2),('Stiffness',.08,0,.2),('Crease stiffness',.06,0,.2),('Creases',.008,0,.1),('Collar hold',.1,0,1),('Arm push',1.,0,1)): t.setting(n,'Float',d,a,b)
+    t.setting('Rounds','Int',500,0,2000); t.setting('Crease rounds','Int',180,0,1000)
+    store=lambda g,n,val,k=V,d='POINT':t.node('GeometryNodeStoreNamedAttribute',{'Geometry':g,'Name':n,'Value':val.s if isinstance(val,X) else val},data_type=k,domain=d)
+    get=lambda n:N('GeometryNodeObjectInfo',{'Object':t[n]},None,transform_space='RELATIVE').outputs['Geometry']
+    on=lambda ss,nm='Value':next(s for s in ss if s.name==nm and s.enabled)
+    def near(mesh,val,at,k=V): n=t.node('GeometryNodeSampleNearestSurface',{'Mesh':mesh,'Sample Position':at},None,data_type=k); t.put(val,on(n.inputs)); return on(n.outputs)
+    def blur(val,k,n,w=1.): b=t.g.nodes.new('GeometryNodeBlurAttribute'); b.data_type=k; t.put(val,on(b.inputs)); b.inputs['Iterations'].default_value=n; t.put(w,b.inputs['Weight']); return next(s for s in b.outputs if s.enabled)
+    fa=lambda val,i,k=V,d='POINT':t.node('GeometryNodeFieldAtIndex',{'Index':i,'Value':val},data_type=k,domain=d)
+    def total(f):
+        m=None
+        for k in range(SLOTS): one=f(k); m=one if m is None else t.add(m,one)
+        return m
+    # the body in its coarse form. The posed body is finer but begins with the same points, so the coarse one borrows their places
+    skin=lambda g:N('GeometryNodeSeparateGeometry',{'Geometry':g,'Selection':(q.math('LESS_THAN',X(q,N('GeometryNodeInputIndex')),13379.5)*q.math('LESS_THAN',q.split(t.attr('rest'))[2],-60.)).s},domain='POINT')
+    s=t.node('GeometryNodeSampleIndex',{'Geometry':get('Body'),'Index':N('GeometryNodeInputIndex')},None,data_type=V,domain='POINT'); t.put(P(),on(s.inputs)); plain=skin(get('Unbent body')); body=skin(t.move(get('Unbent body'),next(x for x in s.outputs if x.enabled)))
+    # the same place on the skin, and as far off it
+    def carry(g,h,wide=None):
+        g=store(g,'now',P()); g=store(g,'out',Nor()); flat=t.move(g,t.scale(t.attr('rest'),.001)); at=lambda val:near(flat,val,h); off=X(q,v('DISTANCE',h,at(P()))); return t.add(at(t.attr('now')),t.scale(v('NORMALIZE',at(t.attr('out'))),(off if wide is None else off+wide).s))
+    ev=t.g.nodes.new('GeometryNodeInputMeshEdgeVertices'); i1,i2=ev.outputs[0],ev.outputs[1]; span=lambda n:X(q,v('DISTANCE',fa(t.attr(n),i1),fa(t.attr(n),i2)))
+    g=store(t['Geometry'],'hem',q.math('LESS_THAN',X(q,N('GeometryNodeInputMeshEdgeNeighbors')),1.5),'FLOAT','EDGE'); g=store(g,'hem',q.math('GREATER_THAN',F('hem'),.01),'FLOAT'); g=store(g,'home',P()); hx,hy,hz=q.split(t.attr('home')); g=store(g,'chest',q.ramp(hz,-.24,-.30)*q.ramp(hz,-.53,-.45)*q.ramp(q.abs(hx),.19,.15)*(1.-F('sleeve')),'FLOAT')
+    # where a chest is flatter than the standard one, the cloth starts evenly spread instead of bunched. Worked out on the unbent body, so that a pose changes nothing
+    g=store(g,'moved',v('SUBTRACT',carry(plain,t.attr('home')),t.attr('home'))); g=store(g,'fitted',t.add(t.attr('home'),blur(t.attr('moved'),V,40,t.attr('chest','FLOAT'))))
+    # how much bigger or smaller the wearer is there than the standard body
+    g=store(g,'grow',q.least(q.most(span('fitted')/q.most(span('home'),1e-5),.3),2.),'FLOAT','EDGE'); g=store(g,'grow p',blur(t.attr('grow','FLOAT'),'FLOAT',60),'FLOAT')
+    st=t.node('GeometryNodeAttributeStatistic',{'Geometry':g,'Attribute':t.attr('grow','FLOAT')},None,data_type='FLOAT',domain='EDGE'); more=(1./q.most(X(q,st.outputs['Mean']),.2)-1.)*(1.-S('Fits the wearer'))
+    g=store(g,'worn',carry(body,t.add(t.attr('home'),t.scale(t.attr('longer'),more.s)),F('round')*q.most(more,0.)))
+    s=t.node('GeometryNodeSampleIndex',{'Geometry':store(body,'out',Nor()),'Index':N('GeometryNodeInputIndex')},None,data_type=V,domain='POINT'); t.put(t.attr('out'),on(s.inputs)); both_=store(plain,'out',next(x for x in s.outputs if x.enabled)); s=t.node('GeometryNodeSampleIndex',{'Geometry':body,'Index':N('GeometryNodeInputIndex')},None,data_type=V,domain='POINT'); t.put(P(),on(s.inputs)); both_=store(both_,'posed',next(x for x in s.outputs if x.enabled))
+    off=X(q,v('DOT_PRODUCT',v('SUBTRACT',t.attr('fitted'),near(plain,P(),t.attr('fitted'))),v('NORMALIZE',near(plain,Nor(),t.attr('fitted'))))); spread=t.add(near(both_,t.attr('posed'),t.attr('fitted')),t.scale(v('NORMALIZE',near(both_,t.attr('out'),t.attr('fitted'))),off.s))   # each point keeps its own height off the skin
+    g=t.move(g,t.add(t.attr('worn'),t.scale(v('SUBTRACT',spread,t.attr('worn')),(q.ramp(F('chest'),0.,.3)*S('Fits the wearer')).s)))
+    g=store(g,'start',P())   # a collar stays near its place round the neck
+    # the body without its small details, which cloth doesn't follow
+    ease=t.m('MULTIPLY',(q.ramp(q.split(t.attr('rest'))[2],-170.,-220.)*q.ramp(q.abs(q.split(t.attr('rest'))[0]),200.,180.)).s,.6); body=store(body,'eased',blur(P(),V,2,ease)); body=store(body,'lost',v('SUBTRACT',P(),t.attr('eased'))); body=store(body,'real',P())
+    soft=t.move(body,t.add(t.attr('eased'),blur(t.attr('lost'),V,2,ease))); soft=store(soft,'lack',q.most(X(q,v('DOT_PRODUCT',v('SUBTRACT',t.attr('real'),P()),Nor())),0.),'FLOAT'); soft=t.move(soft,t.add(P(),t.scale(Nor(),q.least(X(q,blur(t.attr('lack','FLOAT'),'FLOAT',2,ease))*1.5,.006).s)))
+    # cloth bridges over the shape of a chest and never shows its small details
+    rx,ry,rz=q.split(t.attr('rest')); chest=(q.ramp(rz,-280.,-330.)*q.ramp(rz,-580.,-520.)*q.ramp(q.abs(rx),185.,150.)*.9).s; soft=store(soft,'shaped',P()); soft=store(soft,'eased',blur(P(),V,36,chest)); soft=store(soft,'lost',v('SUBTRACT',t.attr('shaped'),t.attr('eased')))
+    soft=t.move(soft,t.add(t.attr('eased'),blur(t.attr('lost'),V,36,chest))); soft=store(soft,'lack',q.most(X(q,v('DOT_PRODUCT',v('SUBTRACT',t.attr('shaped'),P()),Nor())),0.),'FLOAT'); soft=t.move(soft,t.add(P(),t.scale(Nor(),q.least(X(q,blur(t.attr('lack','FLOAT'),'FLOAT',36,chest))*1.5,.008).s)))
+    low=X(q,t.node('GeometryNodeAttributeStatistic',{'Geometry':body,'Attribute':q.split(t.attr('real'))[2].s},None,data_type='FLOAT',domain='POINT').outputs['Min'])+.003-S('Sole height')
+    # arms and the rest of the body, kept apart
+    rx,ry,rz=q.split(t.attr('rest')); ax=q.abs(rx); arm=q.math('GREATER_THAN',ax,192.)*q.math('LESS_THAN',rz,-200.)*q.math('GREATER_THAN',rz,-900.)*q.math('GREATER_THAN',ax-200.*q.math('LESS_THAN',rz,-700.),100.); near_arm=q.math('GREATER_THAN',ax,140.)*q.math('GREATER_THAN',rz,-270.)
+    part=lambda sel:N('GeometryNodeSeparateGeometry',{'Geometry':soft,'Selection':sel.s},domain='POINT'); trunk,arms,only=part(1.-arm),part(q.most(arm,near_arm)),part(arm)
+    def touch(mesh,gap): c=near(mesh,P(),P()); n=v('NORMALIZE',near(mesh,Nor(),P())); hi=X(q,v('DOT_PRODUCT',v('SUBTRACT',P(),c),n)); far=X(q,v('DISTANCE',P(),c)); return n,q.most(gap-hi,0.)*q.ramp(q.abs(hi)/q.most(far,1e-5),.3,.7)
+    under=get('Worn over'); close=t.node('GeometryNodeProximity',{0:g,'Sample Position':P()},None,target_element='FACES').outputs['Distance']; under=N('GeometryNodeSeparateGeometry',{'Geometry':under,'Selection':q.math('LESS_THAN',X(q,close),.08).s},domain='POINT')
+    def settle(g,rounds,stiff,fall,squash,full=0.):
+        g=store(g,'long',span('home')*(1.+(F('grow p')-1.)*S('Fits the wearer'))*S('Looseness')*(1.+full*(1.-F('held'))),'FLOAT','EDGE')
+        for k in range(SLOTS):   # each point remembers its neighbours and how far off they should be
+            e=t.g.nodes.new('GeometryNodeEdgesOfVertex'); e.inputs['Sort Index'].default_value=k; i=e.outputs['Edge Index']; has=q.math('GREATER_THAN',X(q,e.outputs['Total']),k+.5); g=store(g,f'n{k}',X(q,fa(i1,i,'INT','EDGE'))+X(q,fa(i2,i,'INT','EDGE'))-X(q,N('GeometryNodeInputIndex')),'INT'); g=store(g,f'l{k}',X(q,fa(t.attr('long','FLOAT'),i,'FLOAT','EDGE'))*has-(1.-has),'FLOAT')
+            if k==0: g=store(g,'share',1./X(q,e.outputs['Total']),'FLOAT')
+        g=store(g,'rim',q.math('LESS_THAN',X(q,N('GeometryNodeInputMeshEdgeNeighbors')),1.5),'FLOAT','EDGE'); g=store(g,'rim',q.math('GREATER_THAN',F('rim'),.01),'FLOAT')
+        near_=lambda n,k:fa(n,t.attr(f'n{k}','INT')); has=lambda k:q.math('GREATER_THAN',F(f'l{k}'),0.)
+        ri,ro=(t.g.nodes.new('GeometryNodeRepeat'+k) for k in('Input','Output')); ri.pair_with_output(ro); t.put(rounds,ri.inputs['Iterations']); t.put(g,ri.inputs['Geometry']); g=ri.outputs['Geometry']; left=1.-X(q,ri.outputs['Iteration'])/q.most(X(q,rounds),1.); free=1.-F('held')
+        along_=lambda k:has(k)*(1.-F('rim')*(1.-X(q,fa(t.attr('rim','FLOAT'),t.attr(f'n{k}','INT'),'FLOAT')))); cnt=None
+        for k in range(SLOTS): one_=along_(k); cnt=one_ if cnt is None else cnt+one_
+        # folds are spread out. Flat or evenly curved cloth is left alone
+        g=store(g,'bent',t.scale(total(lambda k:t.scale(v('SUBTRACT',near_(P(),k),P()),along_(k).s)),(1./q.most(cnt,1.)).s)); unbend=t.scale(total(lambda k:t.scale(v('SUBTRACT',near_(t.attr('bent'),k),t.attr('bent')),along_(k).s)),(1./q.most(cnt,1.)).s)
+        def one(k): d=v('SUBTRACT',near_(P(),k),P()); l=X(q,v('LENGTH',d)); L=F(f'l{k}'); o=(l-L)/q.most(l,1e-6); o=q.most(o,0.)+q.least(o,0.)*squash; return t.scale(d,(o*.5*has(k)).s)
+        step=t.add(t.scale(total(one),(F('share')*1.6*free).s),t.scale(unbend,(stiff*free*-1.).s),t.xyz(0.,0.,(fall*-1.*q.least(left*2.5,1.)*free).s)); g=store(g,'was',P()); g=t.move(g,t.add(P(),step,t.scale(v('SUBTRACT',t.attr('start'),P()),q.most(F('collar')*S('Collar hold')*S('Fits the wearer'),F('pit')*.03).s)))
+        # cloth lies between the skin and the inner face of an arm or hand. Measured from the skin outwards, so there is only ever one answer
+        sk=near(trunk,P(),P()); n0=v('NORMALIZE',near(trunk,Nor(),P())); ray=N('GeometryNodeRaycast',{'Target Geometry':only,'Source Position':sk,'Ray Direction':n0,'Ray Length':.15},None); inner=X(q,ray.outputs['Hit Distance'])*q.math('LESS_THAN',X(q,v('DOT_PRODUCT',n0,ray.outputs['Hit Normal'])),0.); high=X(q,v('DOT_PRODUCT',v('SUBTRACT',P(),sk),n0))
+        p0=q.most(high-q.most(inner-S('Gap'),.004),0.)*X(q,ray.outputs['Is Hit']); g=t.move(g,t.add(P(),t.scale(n0,(q.least(p0,.004)*S('Arm push')*-1.*(1.-F('sleeve'))*q.ramp(q.split(t.attr('home'))[2],-.38,-.46)).s)))
+        (n1,p1),(n2,p2)=touch(trunk,S('Gap')),touch(arms,S('Gap')); k=F('sleeve'); both=t.scale(t.add(t.scale(n1,(p1*q.least((1.-k)*2.,1.)).s),t.scale(n2,(p2*q.least(k*2.,1.)).s)),(1.-F('pit')*.3).s); hit=q.math('GREATER_THAN',X(q,v('LENGTH',both)),0.); n=v('NORMALIZE',both); new=t.add(P(),both); mv=v('SUBTRACT',new,t.attr('was')); side=v('SUBTRACT',mv,t.scale(n,v('DOT_PRODUCT',mv,n))); g=t.move(g,v('SUBTRACT',new,t.scale(side,(hit*S('Grip')).s)))
+        # over what's worn beneath. Sleeves go by the arm and lie over other sleeves, the rest goes by the trunk
+        c=near(under,P(),P()); n=near(under,Nor(),P()); sl=q.math('GREATER_THAN',F('sleeve'),.5); out=v('NORMALIZE',t.add(t.scale(near(trunk,Nor(),P()),(1.-sl).s),t.scale(near(arms,Nor(),P()),sl.s))); alike=1.-q.abs(F('sleeve')-q.split(near(under,t.xyz(F('sleeve').s,0.,0.),P()))[0]); n=t.scale(n,(q.math('GREATER_THAN',X(q,v('DOT_PRODUCT',n,out)),0.)*2.-1.).s); hi=X(q,v('DOT_PRODUCT',v('SUBTRACT',P(),c),n)); far=X(q,v('DISTANCE',P(),c)); push=q.most(.005-hi,0.)*q.ramp(far,.045,.03)*q.ramp(q.abs(hi)/q.most(far,1e-5),.3,.7)*q.most(alike,0.); g=t.move(g,t.add(P(),t.scale(n,push.s)))
+        g=t.move(g,t.add(P(),t.xyz(0.,0.,(q.most(low-q.split(P())[2],0.)*S('Floor')).s))); t.put(g,ro.inputs['Geometry']); g=ro.outputs['Geometry']
+        for k in range(SLOTS): g=N('GeometryNodeRemoveAttribute',{'Geometry':g,'Name':f'n{k}'}); g=N('GeometryNodeRemoveAttribute',{'Geometry':g,'Name':f'l{k}'})
+        return g
+    g=settle(g,t['Rounds'],S('Stiffness'),S('Fall'),S('Squash'))
+    g=N('GeometryNodeSubdivideMesh',{'Mesh':g,'Level':1}); nz=N('ShaderNodeTexNoise',{'Vector':t.scale(t.attr('home'),14.),'Scale':1.,'Detail':1.}); g=t.move(g,t.add(P(),t.scale(Nor(),((X(q,nz)-.5)*.006*(1.-F('held'))).s)))   # the same small unevenness every time, for folds to start from
+    g=settle(g,t['Crease rounds'],S('Crease stiffness'),S('Fall')*.5,1.,S('Creases'))
+    return t.done(g)
+def steady(name='Steady'):
+    """For animation: the cloth eases from the last frame's folds to the new ones, measured from the moving body, so a fold that changes its mind slides instead of jumping. Ease 0 is off, for stills."""
+    t=nodes.Tree(name); V='FLOAT_VECTOR'; N=lambda k,i=None,o=0,**p:t.node(k,i or {},o,**p); v=t.v; P=lambda:N('GeometryNodeInputPosition'); t.setting('Ease','Float',0.,0,.9)
+    g=N('GeometryNodeStoreNamedAttribute',{'Geometry':t['Geometry'],'Name':'off','Value':v('SUBTRACT',P(),t.attr('start'))},data_type=V,domain='POINT')
+    si,so=(t.g.nodes.new('GeometryNodeSimulation'+k) for k in('Input','Output')); si.pair_with_output(so); t.put(g,si.inputs['Geometry']); last=si.outputs['Geometry']
+    s=t.node('GeometryNodeSampleIndex',{'Geometry':last,'Index':N('GeometryNodeInputIndex')},None,data_type=V,domain='POINT'); t.put(t.attr('off'),next(x for x in s.inputs if x.name=='Value' and x.enabled)); old=next(x for x in s.outputs if x.enabled)
+    keep=t.m('MULTIPLY',t['Ease'],t.m('LESS_THAN',si.outputs['Delta Time'],.11))   # a jump to another time starts afresh
+    now=N('GeometryNodeStoreNamedAttribute',{'Geometry':g,'Name':'off','Value':t.add(t.attr('off'),t.scale(v('SUBTRACT',old,t.attr('off')),keep))},data_type=V,domain='POINT'); t.put(now,so.inputs['Geometry'])
+    w=t.node('GeometryNodeSwitch',{},None,input_type='GEOMETRY'); k=[x for x in w.inputs if x.enabled]; t.put(t.m('GREATER_THAN',t['Ease'],0.),k[0]); t.put(t['Geometry'],k[1]); t.put(t.move(so.outputs['Geometry'],t.add(t.attr('start'),t.attr('off'))),k[2])   # for stills nothing is remembered, or a posed build would keep the shape from before the pose
+    return t.done(next(x for x in w.outputs if x.enabled))
+def on_foot(name='On the foot'):
+    """Seats a firm shoe on a foot. The heel, both sides of the ball, the instep and the toes are found on the body, and the shoe is turned, sized and bent at the ball to match."""
+    t=nodes.Tree(name); q=Sums(t.g); q.tree=t; V='FLOAT_VECTOR'; N=lambda k,i=None,o=0,**p:t.node(k,i or {},o,**p); v,P=t.v,lambda:N('GeometryNodeInputPosition'); F=lambda n:X(q,t.attr(n,'FLOAT'))
+    t.setting('Body','Object'); t.setting('Unbent body','Object'); t.setting('Right','Float',0.,0,1); t.setting('Fits the wearer','Float',1.,0,1); t.setting('Far','Float',0.,0,1,tip='1 uses the light version inside the shoe, for when it is far away'); R=X(q,t['Right']); flip=1.-R*2.
+    get=lambda n:N('GeometryNodeObjectInfo',{'Object':t[n]},None,transform_space='RELATIVE').outputs['Geometry']; on=lambda ss:next(s for s in ss if s.name=='Value' and s.enabled)
+    s=t.node('GeometryNodeSampleIndex',{'Geometry':get('Body'),'Index':N('GeometryNodeInputIndex')},None,data_type=V,domain='POINT'); t.put(P(),on(s.inputs)); body=t.move(get('Unbent body'),next(x for x in s.outputs if x.enabled))
+    # the body's own places, turned to the foot's: along from the heel, outwards, and up
+    ax,ay=float(foot.AX[0]),float(foot.AX[1]); px,py=float(foot.PX[0]),float(foot.PX[1]); cx,cy=map(float,foot.C0)
+    def feet(x,y,z): x,y=x-cx,y-cy; return x*ax+y*ay,x*px+y*py,z-float(foot.Z0)
+    rx,ry,rz=q.split(t.attr('rest')); L,W,Z=feet(rx*flip*.001,ry*.001,rz*.001); idx=q.math('LESS_THAN',X(q,N('GeometryNodeInputIndex')),13379.5); side=q.math('GREATER_THAN',rx*flip,15.); box=lambda *c:__import__('functools').reduce(lambda a,b:a*b,[q.math('GREATER_THAN',k,lo)*q.math('LESS_THAN',k,hi) for k,lo,hi in c])*idx*side
+    marks={'heel':box((L,-.02,.05),(Z,-.02,.04)),'inner':box((L,.12,.165),(Z,-.02,.03),(W,-.09,-.03)),'outer':box((L,.12,.165),(Z,-.02,.03),(W,.012,.06)),'instep':box((L,.075,.11),(Z,.045,.08)),'toes':box((L,.185,.25),(Z,-.02,.05)),'ankle':box((L,-.02,.09),(Z,.062,.085)),'arch':box((L,.035,.075),(Z,.025,.045),(W,-.08,-.030))}
+    def mean(f,sel): return t.node('GeometryNodeAttributeStatistic',{'Geometry':body,'Selection':sel.s},None,data_type=V,domain='POINT'),f
+    def place(f):
+        o={}
+        for k,sel in marks.items(): n=t.node('GeometryNodeAttributeStatistic',{'Geometry':body,'Selection':sel.s},None,data_type=V,domain='POINT'); t.put(f,next(s for s in n.inputs if s.name=='Attribute' and s.enabled)); o[k]=next(s for s in n.outputs if s.name=='Mean' and s.enabled)
+        return o
+    D_=lambda a,b:X(q,v('DOT_PRODUCT',a,b)); sub=lambda a,b:v('SUBTRACT',a,b); unit=lambda a:v('NORMALIZE',a)
+    def frame(m,hand=None):
+        ball=t.scale(t.add(m['inner'],m['outer']),.5); x=unit(sub(ball,m['heel'])); y=sub(m['outer'],m['inner']); y=unit(sub(y,t.scale(x,D_(y,x).s))); z=v('CROSS_PRODUCT',x,y); z=z if hand is None else t.scale(z,hand.s); up=sub(m['instep'],m['heel']); toe=sub(m['toes'],ball); return dict(o=m['heel'],ball=ball,x=x,y=y,z=z,arch=D_(sub(m['arch'],m['heel']),y),ank=(D_(sub(m['ankle'],m['heel']),x),D_(sub(m['ankle'],m['heel']),y)),long=X(q,v('DISTANCE',ball,m['heel'])),wide=X(q,v('DISTANCE',m['outer'],m['inner'])),high=D_(up,z),bend=q.math('ARCTAN2',D_(toe,z),D_(toe,x)))
+    def under_(f,F_,sel): n=t.node('GeometryNodeAttributeStatistic',{'Geometry':body,'Selection':sel.s},None,data_type='FLOAT',domain='POINT'); t.put(D_(sub(f,F_['o']),F_['z']).s,next(s for s in n.inputs if s.name=='Attribute' and s.enabled)); return X(q,next(s for s in n.outputs if s.name=='Min' and s.enabled))
+    def stands(f,hand=None):   # the foot's directions, from where the heel and both sides of the ball touch the ground. Their middles are at different heights on different feet
+        m=place(f); F_=frame(m,hand); low={k:under_(f,F_,marks[k]) for k in('heel','inner','outer')}
+        for k in low: m[k]=t.add(m[k],t.scale(F_['z'],(low[k]-D_(sub(m[k],F_['o']),F_['z'])).s))
+        return {**frame(m,hand),'up':low['heel']*-1.}
+    A=stands(t.v('MULTIPLY',t.scale(t.attr('rest'),.001),t.xyz(flip.s,1.,1.))); B=stands(P(),flip)
+    fit=X(q,t['Fits the wearer']); sx,sy=(1.+(B[k]/A[k]-1.)*fit for k in('long','wide')); sz=1.+(q.abs(B['high'])/q.abs(A['high'])-1.)*fit; sz=q.least(q.most(sz,sx*.85),sx*1.25)
+    # the right shoe is the left one in a mirror, so the outward direction stays outward
+    d=sub(P(),A['o']); a,b,c=(D_(d,A[k]) for k in'xyz'); home_ball=A['long']; a,b=a*sx,b*sy; bl=home_ball*sx
+    # the sole keeps its thickness, whatever the size
+    c=q.most(c,0.)*sz+q.least(c,0.)
+    # the padded collar gives with the ankle
+    cz=c/sz-A['up']; give=q.ramp(cz,.028,.062)*(1.-q.ramp(a/sx,.085,.125)); lim=lambda d:q.least(q.most(d,-.014),.014); a=a+lim(B['ank'][0]-A['ank'][0]*sx)*give; b=b+lim(B['ank'][1]-A['ank'][1]*sy)*give
+    turn=q.least(q.most(B['bend']-A['bend'],-.9),.9); up_=q.math('MULTIPLY',turn,1.); past=q.ramp(a/bl,.93,1.14); an=up_*past; u=a-bl; piv=c+.0
+    # a fuller foot pushes the inner side out
+    b=b+q.most(q.least(B['arch']-A['arch']*sy,0.),-.014)*fit*1.25*q.ramp(cz,.002,.018)*(1.-q.ramp(b/sy,-.022,-.002))*q.ramp(a/sx,-.005,.03)*(1.-q.ramp(a/sx,.085,.125))
+    a2=bl+u*q.math('COSINE',an)-piv*q.math('SINE',an); c2=u*q.math('SINE',an)+piv*q.math('COSINE',an)
+    g=N('GeometryNodeDeleteGeometry',{'Geometry':t['Geometry'],'Selection':q.math('GREATER_THAN',q.abs(F('far')-X(q,t['Far'])),.5).s},domain='FACE'); g=t.move(g,t.add(B['o'],t.scale(B['x'],a2.s),t.scale(B['y'],b.s),t.scale(B['z'],c2.s)))
+    fl=N('GeometryNodeFlipFaces',{'Mesh':g,'Selection':t.m('GREATER_THAN',R.s,.5)}); return t.done(fl)
+def finish(name='Finish'):
+    """Turns the settled cloth into a garment: smooth, with fine creases where it is squashed, and thicker at the folded edges."""
+    t=nodes.Tree(name); q=Sums(t.g); q.tree=t; N=lambda k,i=None,o=0,**p:t.node(k,i or {},o,**p); P=lambda:N('GeometryNodeInputPosition'); f=lambda n:X(q,t.attr(n,'FLOAT'))
+    t.setting('Thickness','Float',.0009,.0001,.01); t.setting('Fineness','Int',1,0,4); t.setting('Material','Material')
+    s=N('GeometryNodeSubdivisionSurface',{'Mesh':t['Geometry'],'Level':t['Fineness']},None); s.inputs['UV Smooth'].default_value='None' ; g=s.outputs[0]
+    # seams sink in, and the cloth beside them swells a little
+    sm=f('seam'); g=t.move(g,t.add(P(),t.scale(N('GeometryNodeInputNormal'),(q.ramp(sm,.72,1.)*-.0016+q.between(sm,.35,.65,.65,.8)*.0005).s)))
+    g=t.move(g,t.add(P(),t.scale(N('GeometryNodeInputNormal'),(q.ramp(f('double'),.5,.62)*.0009).s)))
+    # puckers along the folded edges
+    pk=N('ShaderNodeTexNoise',{'Vector':t.scale(t.attr('home'),160.),'Scale':1.,'Detail':0.}); g=t.move(g,t.add(P(),t.scale(N('GeometryNodeInputNormal'),((X(q,pk)-.5)*q.ramp(f('hem'),.02,.5)*q.ramp(f('hem'),1.,.6)*.0022).s)))
+    th=X(q,t['Thickness'])*(1.+q.ramp(f('hem'),.02,.15)*1.); x=t.node('GeometryNodeExtrudeMesh',{'Mesh':g,'Offset':t.node('GeometryNodeInputNormal'),'Offset Scale':th.s,'Individual':False},None); back=N('GeometryNodeFlipFaces',{'Mesh':g}); g=N('GeometryNodeMergeByDistance',{'Geometry':None,'Distance':1e-6},None); jn=t.g.nodes.new('GeometryNodeJoinGeometry'); sf=lambda g,v:N('GeometryNodeStoreNamedAttribute',{'Geometry':g,'Name':'face','Value':v},data_type='FLOAT',domain='FACE'); [t.g.links.new(o,jn.inputs[0]) for o in(sf(x.outputs['Mesh'],x.outputs['Top']),sf(back,0.))]; t.put(jn.outputs[0],g.inputs['Geometry']); g=N('GeometryNodeSetShadeSmooth',{'Geometry':g.outputs[0]})
+    return t.done(N('GeometryNodeSetMaterial',{'Geometry':g,'Material':t['Material']}))
+def on_cloth(name,stitch):
+    """Things drawn on the flat pattern, put on the garment as it is worn. Stitching follows lines; patches lie on top."""
+    t=nodes.Tree(name); q=Sums(t.g); q.tree=t; N=lambda k,i=None,o=0,**p:t.node(k,i or {},o,**p); P=lambda:N('GeometryNodeInputPosition'); t.setting('Garment','Object'); t.setting('Material','Material'); t.setting('Thickness','Float',.0009,0,.02); t.setting('Lift','Float',.0001,0,.02)
+    cl=N('GeometryNodeObjectInfo',{'Object':t['Garment']},None,transform_space='RELATIVE').outputs['Geometry']; cl=N('GeometryNodeSeparateGeometry',{'Geometry':cl,'Selection':t.m('GREATER_THAN',t.attr('face','FLOAT'),.5)},domain='FACE')
+    def at(val):
+        n=t.node('GeometryNodeSampleUVSurface',{'Mesh':cl,'UV Map':t.attr('UVMap'),'Sample UV':P()},None,data_type='FLOAT_VECTOR'); t.put(val,n.inputs['Value']); return n.outputs['Value'],n.outputs['Is Valid']
+    p,ok=at(P()); no,_=at(N('GeometryNodeInputNormal')); g=t['Geometry']
+    st=lambda g,n,v,k='FLOAT_VECTOR':t.node('GeometryNodeStoreNamedAttribute',{'Geometry':g,'Name':n,'Value':v},data_type=k,domain='POINT')
+    if stitch: t.setting('Stitch length','Float',.0032,.001,.02); c=N('GeometryNodeMeshToCurve',{'Mesh':g}); rs=t.node('GeometryNodeResampleCurve',{'Curve':c,'Length':t['Stitch length']},None); rs.inputs['Mode'].default_value='Length'; g=N('GeometryNodeCurveToPoints',{'Curve':rs.outputs[0]},None,mode='EVALUATED'); g=g.outputs['Points']; g=st(g,'next',t.add(P(),t.scale(t.attr('tangent'),.0015)))
+    if stitch:
+        # each stitch runs from its own place to just short of the next
+        def at2(val,uv): n=t.node('GeometryNodeSampleUVSurface',{'Mesh':cl,'UV Map':t.attr('UVMap'),'Sample UV':uv},None,data_type='FLOAT_VECTOR'); t.put(val,n.inputs['Value']); return n.outputs['Value'],n.outputs['Is Valid']
+        nx,ok2=at2(P(),t.attr('next')); g=st(g,'dir',t.v('SUBTRACT',nx,p)); g=st(g,'nor',no); g=N('GeometryNodeStoreNamedAttribute',{'Geometry':g,'Name':'ok','Value':t.m('MULTIPLY',ok,ok2)},data_type='FLOAT',domain='POINT'); g=t.move(g,t.add(p,t.scale(no,t.m('ADD',t.m('MULTIPLY',t.attr('over','FLOAT'),.00105),.00005))))
+        g=N('GeometryNodeDeleteGeometry',{'Geometry':g,'Selection':t.m('LESS_THAN',t.attr('ok','FLOAT'),.5)},domain='POINT')
+        rot=N('FunctionNodeAxesToRotation',{0:t.attr('dir'),1:t.attr('nor')},primary_axis='X',secondary_axis='Z'); b=t.node('GeometryNodeMeshUVSphere',{'Segments':6,'Rings':4,'Radius':1.}); g=N('GeometryNodeInstanceOnPoints',{'Points':g,'Instance':b,'Rotation':rot,'Scale':t.xyz(.00135,.00027,.00022)}); g=N('GeometryNodeRealizeInstances',{'Geometry':g})
+    else:
+        g=st(g,'nor',no); g=N('GeometryNodeStoreNamedAttribute',{'Geometry':g,'Name':'ok','Value':ok},data_type='FLOAT',domain='POINT'); g=t.move(g,t.add(p,t.scale(no,t['Lift']))); g=N('GeometryNodeDeleteGeometry',{'Geometry':g,'Selection':t.m('LESS_THAN',t.attr('ok','FLOAT'),.5)},domain='POINT'); x=t.node('GeometryNodeExtrudeMesh',{'Mesh':g,'Offset':t.attr('nor'),'Offset Scale':t['Thickness'],'Individual':False},None); g=x.outputs['Mesh']
+    return t.done(N('GeometryNodeSetMaterial',{'Geometry':N('GeometryNodeSetShadeSmooth',{'Geometry':g}),'Material':t['Material']}))
+def covered(name='Covered'):
+    """Takes away the parts of a layer that are out of sight under a garment, apart from a margin at the garment's edges."""
+    t=nodes.Tree(name); q=Sums(t.g); q.tree=t; t.setting('Garment','Object'); t.setting('Margin','Float',.03,0,.2); t.setting('Depth','Float',.05,0,.2); t.setting('Snug','Float',0.,0,.05)
+    g=t.node('GeometryNodeObjectInfo',{'Object':t['Garment']},None,transform_space='RELATIVE').outputs['Geometry']; P=lambda:t.node('GeometryNodeInputPosition')
+    face=t.node('GeometryNodeSeparateGeometry',{'Geometry':g,'Selection':t.m('GREATER_THAN',t.attr('face','FLOAT'),.5)},domain='FACE'); nr=t.node('GeometryNodeInputNormal')
+    ray=t.node('GeometryNodeRaycast',{'Target Geometry':face,'Source Position':t.v('SUBTRACT',P(),t.scale(nr,t['Depth'])),'Ray Direction':nr,'Ray Length':.19},None); hit=t.m('MULTIPLY',ray.outputs['Is Hit'],t.m('GREATER_THAN',t.v('DOT_PRODUCT',nr,ray.outputs['Hit Normal']),0.)); sn=t.node('GeometryNodeSampleNearestSurface',{'Mesh':face,'Sample Position':P()},None,data_type='FLOAT'); t.put(t.attr('deep','FLOAT'),next(s for s in sn.inputs if s.name=='Value' and s.enabled)); firm=t.m('GREATER_THAN',t['Snug'],0.); hit=t.pick(firm,hit,t.m('MULTIPLY',t.m('GREATER_THAN',next(s for s in sn.outputs if s.name=='Value' and s.enabled),.5),t.m('LESS_THAN',t.node('GeometryNodeProximity',{0:face,'Sample Position':P()},None,target_element='FACES').outputs['Distance'],t['Snug'])))   # a firm item hides what lies deep in it
+    # only what the garment was made to cover. A hand resting on the trousers isn't, because on the standard body it is nowhere near them
+    hm=t.node('GeometryNodeSampleNearestSurface',{'Mesh':face,'Sample Position':ray.outputs['Hit Position']},None,data_type='FLOAT_VECTOR'); t.put(t.attr('home'),next(s for s in hm.inputs if s.name=='Value' and s.enabled)); there=next(s for s in hm.outputs if s.name=='Value' and s.enabled); rest=t.scale(t.attr('rest'),.001); none=q.math('LESS_THAN',X(q,t.v('LENGTH',rest)),1e-6)
+    here=t.add(rest,t.scale(t.attr('home'),none.s)); far=q.math('GREATER_THAN',X(q,t.v('DISTANCE',here,there)),.08)*q.math('GREATER_THAN',X(q,t.v('LENGTH',there)),1e-6)*q.math('GREATER_THAN',X(q,t.v('LENGTH',here)),1e-6); loose=(X(q,hit)*(1.-far)*q.math('GREATER_THAN',X(q,ray.outputs['Hit Distance'])-X(q,t['Depth']),-.015)*q.math('LESS_THAN',X(q,ray.outputs['Hit Distance'])-X(q,t['Depth']),.035)).s; hit=t.pick(firm,loose,hit)   # cloth further off than this can't be poked through, so there's nothing to hide; nor is skin that stands well outside the cloth, such as an elbow bent over the edge of a sleeve
+    edge=t.node('GeometryNodeSeparateGeometry',{'Geometry':g,'Selection':t.m('GREATER_THAN',t.attr('hem','FLOAT'),.95)},domain='POINT'); near=t.node('GeometryNodeProximity',{0:edge,'Sample Position':P()},None,target_element='POINTS').outputs['Distance']
+    edge=t.move(edge,t.attr('home')); near=q.least(X(q,near),X(q,t.node('GeometryNodeProximity',{0:edge,'Sample Position':here},None,target_element='POINTS').outputs['Distance'])).s   # on the standard body too, because a bent elbow leaves the edge of its sleeve
+    inn=t.node('GeometryNodeSetPosition',{'Geometry':t['Geometry'],'Offset':t.scale(t.node('GeometryNodeInputNormal'),(X(q,hit)*-.014).s)}); hid=t.node('GeometryNodeStoreNamedAttribute',{'Geometry':t['Geometry'],'Name':'hid','Value':(X(q,hit)*q.math('GREATER_THAN',X(q,near),X(q,t['Margin']))).s},data_type='FLOAT',domain='POINT'); inn=t.node('GeometryNodeSetPosition',{'Geometry':hid,'Offset':t.scale(t.node('GeometryNodeInputNormal'),(X(q,hit)*-.014).s)})
+    back=t.node('GeometryNodeRaycast',{'Target Geometry':face,'Source Position':P(),'Ray Direction':t.scale(nr,-1.),'Ray Length':.014},None); press=X(q,t.m('MULTIPLY',back.outputs['Is Hit'],t.m('GREATER_THAN',t.v('DOT_PRODUCT',nr,back.outputs['Hit Normal']),.2)))*X(q,firm)
+    move=X(q,hit)*.014*q.ramp(X(q,ray.outputs['Hit Distance'])-X(q,t['Depth']),.03,.015); move=q.most(move,press*(X(q,back.outputs['Hit Distance'])+.003)); inn=t.node('GeometryNodeSetPosition',{'Geometry':hid,'Offset':t.scale(t.node('GeometryNodeInputNormal'),(move*-1.).s)})   # a firm edge presses in what stands outside it
+    return t.done(t.node('GeometryNodeDeleteGeometry',{'Geometry':inn,'Selection':t.m('GREATER_THAN',t.attr('hid','FLOAT'),.5)},domain='POINT'))
+
+def together(name='Together'):
+    """Joins up to three pieces, so that the next layer has one thing to go over."""
+    t=nodes.Tree(name); K=('First','Second','Third'); [t.setting(k,'Object') for k in K]; j=t.g.nodes.new('GeometryNodeJoinGeometry'); [t.g.links.new(t.node('GeometryNodeObjectInfo',{'Object':t[k]},None,transform_space='RELATIVE').outputs['Geometry'],j.inputs[0]) for k in K]; return t.done(t.node('GeometryNodeSetShadeSmooth',{'Geometry':j.outputs[0]}))
+
+
+def build():
+    offer('Puts a soft garment on someone and lets it hang', wear()); offer('For animation: folds slide from one frame to the next', steady()); offer('Gives settled cloth its thickness, edges and seams', finish()); offer('Stitching that follows a garment', on_cloth('Stitching', True)); offer('Pockets, loops and buttons that lie on a garment', on_cloth('Patches', False))
+    offer('Takes away the skin that a garment hides', covered()); offer('Seats a firm shoe on a foot', on_foot()); offer('Joins pieces for the next layer to go over', together())
