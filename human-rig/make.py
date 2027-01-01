@@ -106,7 +106,16 @@ def follow(middle):   # moves any piece with the skin nearest to it
     return t.done(t.move(t.pick(t['Skin'], g, said, 'GEOMETRY'), N('FunctionNodeTransformPoint', (moved, back))))
 
 
+def raise_by_sole():   # Body motion has stored how far the floor is, and shoes put the figure that much higher
+    t, q, N = group('Raise by the sole'); t.setting('Sole height', 'Float', 0., 0, .2, tip='How thick the soles are'); return t.done(store(t, t['Geometry'], 'floor', t.add(t.attr('floor'), t.xyz(0., 0., t['Sole height'])), 'FLOAT_VECTOR'))
+
+
+def room_for_cloth():   # a slightly thicker lap for hands to rest on, wherever the legs are
+    t, q, N = group('Room for cloth'); t.setting('Thickness', 'Float', 0., 0, .03, tip='How far above the thighs the cloth is'); x, _, z = N('ShaderNodeSeparateXYZ', {'Vector': t.attr('rest')}, None).outputs; leg = t.m('MULTIPLY', t.m('LESS_THAN', t.m('ABSOLUTE', x), 230.), t.m('LESS_THAN', z, -450.))   # rest is in mm from between the eyes
+    return t.done(N('GeometryNodeSetPosition', {'Geometry': t['Geometry'], 'Offset': t.scale(N('GeometryNodeInputNormal'), t.m('MULTIPLY', leg, t['Thickness']))}))
+
+
 def build():
     points, faces, rest = fitting_mesh(); k = skeleton.Skeleton(points, faces); rig = armature(k); middle = int(np.argmax(np.where(np.arange(len(points)) < SKIN, k.weights[:, k.names.index('head')] + points[:, 2] * 1e-3, 0)))
     offer('A skeleton for the Human body, with fingers, toes and twisting arms', rig); offer('The skin points round each joint, for Body joints', joint_points(k, rig)); offer('The fitting mesh with the bones that move each point, for Body shape and Body motion', moving_points(k, faces, rest))
-    offer('Finds each joint in a body of any shape', body_joints()); offer('Gives the moving points the shape of a body', body_shape()); offer('Works out how the skin moves with the skeleton', body_motion(k.names)); offer('Moves a piece with the skin nearest to it', follow(middle)); offer('Repeats the shape of another piece', same_shape())
+    offer('Finds each joint in a body of any shape', body_joints()); offer('Gives the moving points the shape of a body', body_shape()); offer('Works out how the skin moves with the skeleton', body_motion(k.names)); offer('Moves a piece with the skin nearest to it', follow(middle)); offer('Repeats the shape of another piece', same_shape()); offer('Raises the figure by the height of its soles', raise_by_sole()); offer('Leaves room for cloth on the legs, for hands to rest on', room_for_cloth())
