@@ -54,6 +54,7 @@ This was made with AI assistance, using **Claude Opus 5.6** by [Anthropic](https
 
 ## Versions
 
+- **1.15.0:** Loose hair can rest on a collection of other things, such as a desk
 - **1.14.0:** the Human rig's Body motion stores how far the floor is
 - **1.13.0:** added the scripts for Foam rubber, Ink cartridge, Mouse mat, Paper clip, Printer body, Scissors, Speaker body, Speaker driver, Stapler, Sticky notes and Tape dispenser. Computer cable has two more plugs, and Modern paper has two note colours. `shapes.py` has `flow`, which draws smooth outlines through a few points. The other models come out the same as before
 - **1.12.0:** added the scripts for Hand detail, Foot detail, Nail and Human rig, with `digits.py` and `skeleton.py` in `human`. Loose hair and Tied hair hang down on a posed body, and Skin has paler palms and soles. Without a posed body they come out the same as before

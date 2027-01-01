@@ -9,6 +9,11 @@ NAME = 'Loose hair'
 STEPS = 26
 
 
+def stopped(t, q, things, start, to):   # whether something is in the way between two points, where, and which way its surface faces there
+    way = t.v('SUBTRACT', to, start); n = t.node('GeometryNodeRaycast', {'Target Geometry': things, 'Source Position': start, 'Ray Direction': way, 'Ray Length': t.v('LENGTH', way)}, None); face = t.v('NORMALIZE', n.outputs['Hit Normal'])
+    return n.outputs['Is Hit'], n.outputs['Hit Position'], scaled(t, face, 1. - 2. * q.math('GREATER_THAN', X(q, t.v('DOT_PRODUCT', face, way)), 0.))
+
+
 def hair():
     t, q = start(NAME); S = t.setting; m, v = t.m, t.v
     S('Clothes', 'Object', tip='Something else for it to rest on, such as a shirt. Leave it empty for none'); S('Hairs', 'Float', 120., 0, 300, tip='For each square centimetre at Hero'); S('Length', 'Float', .30, .01, .7, 'DISTANCE', 'Of the longest hair, along the strand')
@@ -19,9 +24,10 @@ def hair():
     S('Lock size', 'Float', .008, .002, .03, 'DISTANCE', 'Across the root of one lock of hair'); S('Clumping', 'Float', .6, 0, 1, 'FACTOR')
     S('Locs', 'Float', 0., 0, 1, 'FACTOR', '1 turns every lock into one solid rope of hair. Use a Lock size of about 0.02'); S('Plaited', 'Float', 0., 0, 1, 'FACTOR', 'With Locs. 1 plaits each one, for box braids')
     S('Hairline', 'Float', 0., -.012, .03, 'DISTANCE', 'Moves the front up'); S('Temples', 'Float', 0., 0, .04, 'DISTANCE', 'How far the hair has gone back at the temples')
-    S('Hair width', 'Float', .00007, .00002, .0002, 'DISTANCE'); S('Seed', 'Int', 1, 0, 1000); S('Hair', 'Material')
+    S('Hair width', 'Float', .00007, .00002, .0002, 'DISTANCE'); S('Seed', 'Int', 1, 0, 1000); S('Hair', 'Material'); S('Rests on', 'Collection', tip='Other things it rests on, such as a desk. Leave it empty for none')
     whole = body(t); solid, flat, edge = scalp(t, q, whole); (turned, unturned, calm), (chest, _, _) = posed(t, whole); rest = t.attr('rest'); x, y, z = q.split(rest); uneven = (q.noise(rest, .22, 2.) - .5) * 7.
     clothes = t.node('GeometryNodeObjectInfo', {'Object': t['Clothes']}, None, transform_space='RELATIVE').outputs['Geometry']
+    things = t.node('GeometryNodeRealizeInstances', {'Geometry': t.node('GeometryNodeCollectionInfo', {'Collection': t['Rests on']}, None, transform_space='RELATIVE').outputs[0]}, None).outputs[0]; pick = lambda sw, no, yes: t.node('GeometryNodeSwitch', {'Switch': sw, 'False': no, 'True': yes}, input_type='VECTOR')
     seam = q.bell(x - X(q, t['Parting']) * 1000., 14.) * (1. - X(q, t['Swept back'])) * q.ramp(y, 110., 70.); many = q.ramp(edge + uneven * (1. - .7 * seam), -1., 9. - 5. * seam * (1. - X(q, t['Locs'])) - 6.5 * X(q, t['Locs'])) * (1. + X(q, t.per(.9, 2.2, 3., kind='FLOAT')) * seam) * X(q, t['Hairs']) * 1e4 * X(q, t.per(1., .4, .12, kind='FLOAT'))
     n = t.node('GeometryNodeDistributePointsOnFaces', {'Mesh': flat, 'Seed': t['Seed']}, None, distribute_method='RANDOM'); t.put(many.s, next(s for s in n.inputs if s.name == 'Density' and s.enabled)); pts = n.outputs['Points']
     grows = edge; pts = store(t, pts, 'edge', edge, 'FLOAT'); edge = X(q, t.attr('edge', 'FLOAT')); seed = X(q, t['Seed']) * 10.; mine = lambda k, lo=0., hi=1.: rnd(q, (seed + k).s, lo, hi)
@@ -57,10 +63,14 @@ def hair():
     ri, ro = (t.g.nodes.new('GeometryNodeRepeat' + k) for k in ('Input', 'Output')); ri.pair_with_output(ro); ro.repeat_items.new('GEOMETRY', 'Trail'); ri.inputs['Iterations'].default_value = STEPS; t.put(pts, ri.inputs['Geometry']); t.put(pts, ri.inputs['Trail'])
     # short steps at the root and longer ones later, or the first would cut through the curve of the head and leave a bald strip
     g = ri.outputs['Geometry']; k = X(q, ri.outputs['Iteration']) + 1.; gone = a('long') * q.math('POWER', k / STEPS, 1.7); step = gone - a('long') * q.math('POWER', (k - 1.) / STEPS, 1.7); bent = 1. - q.math('EXPONENT', step * -34. * (1. - stand)); d = v('NORMALIZE', t.add(scaled(t, t.attr('go'), 1. - bent), scaled(t, t.xyz(0., 0., -1.), bent), scaled(t, chest(q.xyz(0., a('fall'), 0.).s), a('perch') * (1. - stand) * .8)))
-    g = store(t, g, 'go', d); to = t.add(P(), scaled(t, t.attr('go'), step))
+    g = store(t, g, 'was', P()); g = store(t, g, 'go', d); to = t.add(P(), scaled(t, t.attr('go'), step))
     g = t.move(g, to); under, faces = lies_on(t, q, solid, clothes, P()); g = store(t, g, 'at', under); g = store(t, g, 'face', faces)
     high = X(q, v('DOT_PRODUCT', v('SUBTRACT', P(), t.attr('at')), t.attr('face'))); want = (a('layer') + X(q, t['Curl']) * X(q, t['Curl size']) * .62 + rope * girth * (1. - a('short'))) * q.ramp(gone, 0., .03 + late * 1.3); push = q.most(want - high, 0.); g = store(t, g, 'push', push, 'FLOAT'); g = store(t, g, 'perch', q.ramp(X(q, t.split(t.attr('face'))[2]), .25, .8) * q.math('GREATER_THAN', push, 0.) * q.math('GREATER_THAN', X(q, t.split(t.attr('root'))[2]) - X(q, t.split(P())[2]), .10), 'FLOAT')   # lying on a shoulder, so it slips off to the front or the back
     g = t.move(g, t.add(P(), scaled(t, t.attr('face'), a('push')))); into = q.least(X(q, v('DOT_PRODUCT', t.attr('go'), t.attr('face'))), 0.) * q.math('GREATER_THAN', a('push'), 0.); g = store(t, g, 'go', v('NORMALIZE', v('SUBTRACT', t.attr('go'), scaled(t, t.attr('face'), into)))); g = store(t, g, 'step', k, 'FLOAT')
+    # anything else in the way, such as a desk top. It's met along the way, so a strand can't jump through something thin. It stops there and lies down
+    hit, spot, face = stopped(t, q, things, t.attr('was'), P()); g = t.node('GeometryNodeStoreNamedAttribute', {'Geometry': g, 'Name': 'met', 'Value': hit}, data_type='BOOLEAN', domain='POINT'); g = store(t, g, 'on', pick(t.attr('met', 'BOOLEAN'), P(), spot)); g = store(t, g, 'up', face); met = t.attr('met', 'BOOLEAN')
+    along_ = t.add(t.attr('go'), scaled(t, v('SUBTRACT', t.attr('lead'), t.xyz(.5, .5, .5)), .35)); g = store(t, g, 'at', pick(met, t.attr('at'), t.attr('on'))); g = store(t, g, 'face', pick(met, t.attr('face'), t.attr('up'))); g = store(t, g, 'go', pick(met, t.attr('go'), v('NORMALIZE', v('SUBTRACT', along_, scaled(t, t.attr('up'), X(q, v('DOT_PRODUCT', along_, t.attr('up'))))))))
+    g = t.move(g, pick(met, P(), t.add(t.attr('on'), scaled(t, t.attr('up'), a('layer')))))
     j = t.g.nodes.new('GeometryNodeJoinGeometry'); t.g.links.new(g, j.inputs[0]); t.g.links.new(ri.outputs['Trail'], j.inputs[0]); t.put(g, ro.inputs['Geometry']); t.put(j.outputs[0], ro.inputs['Trail'])
     c = t.node('GeometryNodePointsToCurves', {'Points': ro.outputs['Trail'], 'Curve Group ID': t.attr('strand', 'INT'), 'Weight': t.attr('step', 'FLOAT')})
     # the curls
@@ -80,8 +90,9 @@ def hair():
     narrow = q.least(clump * 1.15, .97) * (1. - .8 * a('short')) * q.ramp(far, 0., .02 + late * 1.6); c = t.move(c, t.add(P(), scaled(t, t.attr('off'), (1. - narrow) * (1. - held)), scaled(t, t.attr('e1'), r1 * held), scaled(t, t.attr('e2'), r2 * held), scaled(t, t.attr('middle'), (1. - tight) * q.least(clump * (.55 + .4 * f + .75 * q.least(curl * 1.5, 1.)), .95) * q.ramp(far, 0., .02)), scaled(t, wander, .020 * q.ramp(far, .0, .12) * (1. - .6 * stand)), scaled(t, stray, (.0004 + .0022 * frizz + .010 * own * frizz) * (1. - .5 * rope) * q.ramp(far, 0., .04)), scaled(t, t.attr('e1'), rad * q.math('COSINE', angle)), scaled(t, t.attr('e2'), rad * q.math('SINE', angle))))
     high = X(q, v('DOT_PRODUCT', v('SUBTRACT', P(), t.attr('at')), v('NORMALIZE', t.attr('face'))))
     c = t.move(c, t.add(P(), scaled(t, v('NORMALIZE', t.attr('face')), q.most(.0008 * q.ramp(far, .001, .006) - high, 0.) * q.math('GREATER_THAN', high, -.02) * q.math('GREATER_THAN', far, .001))))   # anything still under the skin is lifted out
+    hit, spot, face = stopped(t, q, things, t.attr('spot'), P()); c = t.move(c, pick(hit, P(), t.add(spot, scaled(t, face, .0008))))
     c = t.node('GeometryNodeSetCurveRadius', {'Curve': c, 'Radius': (a('thick') * (1. - .6 * q.ramp(f, .7, 1.))).s})
-    for n in ('calm', 'off', 'go', 'middle', 'root', 'lead', 'long', 'layer', 'thick', 'own', 'turnoff', 'strand', 'step', 'at', 'face', 'push', 'fall', 'perch', 'short', 'e1', 'e2', 'tang', 'spot', 'f', 'far'): c = t.node('GeometryNodeRemoveAttribute', {'Geometry': c, 'Name': n})
+    for n in ('calm', 'off', 'go', 'middle', 'root', 'lead', 'long', 'layer', 'thick', 'own', 'turnoff', 'strand', 'step', 'at', 'face', 'push', 'fall', 'perch', 'was', 'met', 'on', 'up', 'short', 'e1', 'e2', 'tang', 'spot', 'f', 'far'): c = t.node('GeometryNodeRemoveAttribute', {'Geometry': c, 'Name': n})
     return t.done(t.node('GeometryNodeSetMaterial', {'Geometry': c, 'Material': t['Hair']}))
 
 
