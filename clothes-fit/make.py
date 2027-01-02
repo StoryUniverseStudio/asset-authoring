@@ -96,26 +96,25 @@ def on_foot(name='On the foot'):
     t=nodes.Tree(name); q=Sums(t.g); q.tree=t; V='FLOAT_VECTOR'; N=lambda k,i=None,o=0,**p:t.node(k,i or {},o,**p); v,P=t.v,lambda:N('GeometryNodeInputPosition'); F=lambda n:X(q,t.attr(n,'FLOAT'))
     t.setting('Body','Object'); t.setting('Unbent body','Object'); t.setting('Right','Float',0.,0,1); t.setting('Fits the wearer','Float',1.,0,1); t.setting('Far','Float',0.,0,1,tip='1 uses the light version inside the shoe, for when it is far away'); R=X(q,t['Right']); flip=1.-R*2.
     get=lambda n:N('GeometryNodeObjectInfo',{'Object':t[n]},None,transform_space='RELATIVE').outputs['Geometry']; on=lambda ss:next(s for s in ss if s.name=='Value' and s.enabled)
-    s=t.node('GeometryNodeSampleIndex',{'Geometry':get('Body'),'Index':N('GeometryNodeInputIndex')},None,data_type=V,domain='POINT'); t.put(P(),on(s.inputs)); body=t.move(get('Unbent body'),next(x for x in s.outputs if x.enabled))
+    s=t.node('GeometryNodeSampleIndex',{'Geometry':get('Body'),'Index':N('GeometryNodeInputIndex')},None,data_type=V,domain='POINT'); t.put(P(),on(s.inputs)); body=t.move(t.node('GeometryNodeStoreNamedAttribute',{'Geometry':get('Unbent body'),'Name':'still','Value':P()},data_type=V,domain='POINT'),next(x for x in s.outputs if x.enabled))
     # the body's own places, turned to the foot's: along from the heel, outwards, and up
     ax,ay=float(foot.AX[0]),float(foot.AX[1]); px,py=float(foot.PX[0]),float(foot.PX[1]); cx,cy=map(float,foot.C0)
     def feet(x,y,z): x,y=x-cx,y-cy; return x*ax+y*ay,x*px+y*py,z-float(foot.Z0)
     rx,ry,rz=q.split(t.attr('rest')); L,W,Z=feet(rx*flip*.001,ry*.001,rz*.001); idx=q.math('LESS_THAN',X(q,N('GeometryNodeInputIndex')),13379.5); side=q.math('GREATER_THAN',rx*flip,15.); box=lambda *c:__import__('functools').reduce(lambda a,b:a*b,[q.math('GREATER_THAN',k,lo)*q.math('LESS_THAN',k,hi) for k,lo,hi in c])*idx*side
     marks={'heel':box((L,-.02,.05),(Z,-.02,.04)),'inner':box((L,.12,.165),(Z,-.02,.03),(W,-.09,-.03)),'outer':box((L,.12,.165),(Z,-.02,.03),(W,.012,.06)),'instep':box((L,.075,.11),(Z,.045,.08)),'toes':box((L,.185,.25),(Z,-.02,.05)),'ankle':box((L,-.02,.09),(Z,.062,.085)),'arch':box((L,.035,.075),(Z,.025,.045),(W,-.08,-.030))}
-    def mean(f,sel): return t.node('GeometryNodeAttributeStatistic',{'Geometry':body,'Selection':sel.s},None,data_type=V,domain='POINT'),f
-    def place(f):
-        o={}
-        for k,sel in marks.items(): n=t.node('GeometryNodeAttributeStatistic',{'Geometry':body,'Selection':sel.s},None,data_type=V,domain='POINT'); t.put(f,next(s for s in n.inputs if s.name=='Attribute' and s.enabled)); o[k]=next(s for s in n.outputs if s.name=='Mean' and s.enabled)
-        return o
-    D_=lambda a,b:X(q,v('DOT_PRODUCT',a,b)); sub=lambda a,b:v('SUBTRACT',a,b); unit=lambda a:v('NORMALIZE',a)
-    def frame(m,hand=None):
-        ball=t.scale(t.add(m['inner'],m['outer']),.5); x=unit(sub(ball,m['heel'])); y=sub(m['outer'],m['inner']); y=unit(sub(y,t.scale(x,D_(y,x).s))); z=v('CROSS_PRODUCT',x,y); z=z if hand is None else t.scale(z,hand.s); up=sub(m['instep'],m['heel']); toe=sub(m['toes'],ball); return dict(o=m['heel'],ball=ball,x=x,y=y,z=z,arch=D_(sub(m['arch'],m['heel']),y),ank=(D_(sub(m['ankle'],m['heel']),x),D_(sub(m['ankle'],m['heel']),y)),long=X(q,v('DISTANCE',ball,m['heel'])),wide=X(q,v('DISTANCE',m['outer'],m['inner'])),high=D_(up,z),bend=q.math('ARCTAN2',D_(toe,z),D_(toe,x)))
-    def under_(f,F_,sel): n=t.node('GeometryNodeAttributeStatistic',{'Geometry':body,'Selection':sel.s},None,data_type='FLOAT',domain='POINT'); t.put(D_(sub(f,F_['o']),F_['z']).s,next(s for s in n.inputs if s.name=='Attribute' and s.enabled)); return X(q,next(s for s in n.outputs if s.name=='Min' and s.enabled))
-    def stands(f,hand=None):   # the foot's directions, from where the heel and both sides of the ball touch the ground. Their middles are at different heights on different feet
-        m=place(f); F_=frame(m,hand); low={k:under_(f,F_,marks[k]) for k in('heel','inner','outer')}
-        for k in low: m[k]=t.add(m[k],t.scale(F_['z'],(low[k]-D_(sub(m[k],F_['o']),F_['z'])).s))
-        return {**frame(m,hand),'up':low['heel']*-1.}
-    A=stands(t.v('MULTIPLY',t.scale(t.attr('rest'),.001),t.xyz(flip.s,1.,1.))); B=stands(P(),flip)
+    marks.update({'middle in':box((L,.045,.095),(Z,-.02,.03),(W,-.09,-.02)),'middle out':box((L,.045,.095),(Z,-.02,.03),(W,.008,.06))})
+    stat=lambda f,sel,k,out:(lambda n:(t.put(f,next(s for s in n.inputs if s.name=='Attribute' and s.enabled)),next(s for s in n.outputs if s.name==out and s.enabled))[1])(t.node('GeometryNodeAttributeStatistic',{'Geometry':body,'Selection':sel.s},None,data_type=k,domain='POINT'))
+    place=lambda f:{k:stat(f,sel,V,'Mean') for k,sel in marks.items()}
+    D_=lambda a,b:X(q,v('DOT_PRODUCT',a,b)); sub=lambda a,b:v('SUBTRACT',a,b); unit=lambda a:v('NORMALIZE',a); cross=lambda a,b:v('CROSS_PRODUCT',a,b); tall=lambda a:q.split(a)[2]
+    bend=lambda toes,F_:(lambda d:q.math('ARCTAN2',D_(d,F_['z']),D_(d,F_['x'])))(sub(toes,F_['ball'])); ankle=lambda at,F_:(D_(sub(at,F_['heel']),F_['x']),D_(sub(at,F_['heel']),F_['y']))
+    def stands(f,hand=None):   # the directions and sizes of a foot that stands on the ground. A sole is flat on the ground there, whatever the shape of the foot
+        m=place(f); ground=X(q,stat(tall(f).s,box((L,-.05,.32),(Z,-.04,.03)),'FLOAT','Min'))
+        flat=lambda a:(lambda c:t.xyz(c[0].s,c[1].s,ground.s))(q.split(a)); ball=flat(t.scale(t.add(m['inner'],m['outer']),.5)); o=flat(m['heel']); up=t.xyz(0.,0.,1.); x=unit(sub(ball,o)); y=cross(up,x); y=y if hand is None else t.scale(y,hand.s)
+        F_=dict(o=o,ball=ball,x=x,y=y,z=up,heel=m['heel']); return m,{**F_,'long':X(q,v('DISTANCE',ball,o)),'wide':D_(sub(m['outer'],m['inner']),y),'high':tall(m['instep'])-ground,'up':tall(m['heel'])-ground,'arch':D_(sub(m['arch'],m['heel']),y),'ank':ankle(m['ankle'],F_),'bend':bend(m['toes'],F_)}
+    def firm(m): mid=t.scale(t.add(m['middle in'],m['middle out']),.5); x=unit(sub(mid,m['heel'])); z=unit(cross(x,sub(m['middle out'],m['middle in']))); return x,cross(z,x),z   # the part of a foot that never bends, between the heel and the ball
+    _,A=stands(t.v('MULTIPLY',t.scale(t.attr('rest'),.001),t.xyz(flip.s,1.,1.))); still=t.attr('still'); mu,U=stands(still,flip); mp=place(P()); fu,fp=firm(mu),firm(mp)
+    turned=lambda d:t.add(*[t.scale(b,D_(d,a).s) for a,b in zip(fu,fp)]); carried=lambda at:t.add(mp['heel'],turned(sub(at,mu['heel'])))   # from the standing foot to the posed one
+    B={**U,'o':carried(U['o']),'ball':carried(U['ball']),'heel':mp['heel'],**{k:turned(U[k]) for k in'xyz'}}; B['bend']=A['bend']+bend(mp['toes'],B)-U['bend']; B['ank']=ankle(mp['ankle'],B)
     fit=X(q,t['Fits the wearer']); sx,sy=(1.+(B[k]/A[k]-1.)*fit for k in('long','wide')); sz=1.+(q.abs(B['high'])/q.abs(A['high'])-1.)*fit; sz=q.least(q.most(sz,sx*.85),sx*1.25)
     # the right shoe is the left one in a mirror, so the outward direction stays outward
     d=sub(P(),A['o']); a,b,c=(D_(d,A[k]) for k in'xyz'); home_ball=A['long']; a,b=a*sx,b*sy; bl=home_ball*sx
@@ -128,6 +127,10 @@ def on_foot(name='On the foot'):
     b=b+q.most(q.least(B['arch']-A['arch']*sy,0.),-.014)*fit*1.25*q.ramp(cz,.002,.018)*(1.-q.ramp(b/sy,-.022,-.002))*q.ramp(a/sx,-.005,.03)*(1.-q.ramp(a/sx,.085,.125))
     a2=bl+u*q.math('COSINE',an)-piv*q.math('SINE',an); c2=u*q.math('SINE',an)+piv*q.math('COSINE',an)
     g=N('GeometryNodeDeleteGeometry',{'Geometry':t['Geometry'],'Selection':q.math('GREATER_THAN',q.abs(F('far')-X(q,t['Far'])),.5).s},domain='FACE'); g=t.move(g,t.add(B['o'],t.scale(B['x'],a2.s),t.scale(B['y'],b.s),t.scale(B['z'],c2.s)))
+    # the top of the tongue rests on the shin, whatever the shape of the leg. Shoes mark it with the attribute tongue, and without one nothing moves
+    skin=N('GeometryNodeSeparateGeometry',{'Geometry':get('Body'),'Selection':(side*q.math('LESS_THAN',Z,.2)).s},domain='FACE'); near=lambda val:(lambda n:(t.put(val,on(n.inputs)),next(x for x in n.outputs if x.name=='Value' and x.enabled))[1])(t.node('GeometryNodeSampleNearestSurface',{'Mesh':skin,'Sample Position':P()},None,data_type=V))
+    at,out=near(P()),near(N('GeometryNodeInputNormal')); off=D_(sub(P(),at),out); outer=q.math('GREATER_THAN',D_(N('GeometryNodeInputNormal'),out),0.)*(1.-R*2.)+R
+    push=q.least(q.most(.0012+outer*.0032-off,0.),.02)*F('tongue'); bl_=t.g.nodes.new('GeometryNodeBlurAttribute'); bl_.data_type='FLOAT_VECTOR'; t.put(t.scale(out,push.s),on(bl_.inputs)); bl_.inputs['Iterations'].default_value=2; g=t.move(g,t.add(P(),next(x for x in bl_.outputs if x.enabled)))
     fl=N('GeometryNodeFlipFaces',{'Mesh':g,'Selection':t.m('GREATER_THAN',R.s,.5)}); return t.done(fl)
 def finish(name='Finish'):
     """Turns the settled cloth into a garment: smooth, with fine creases where it is squashed, and thicker at the folded edges."""

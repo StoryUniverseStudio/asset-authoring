@@ -27,6 +27,7 @@ def upper(u,v):   # the shoe's upper: v is 0 at the sole and 1 at the opening
     p1=p0+np.concatenate([np.zeros(e.shape),np.minimum(z3*.62,.027)],-1)+h/np.maximum(far,1e-6)*.0045; p2=o+h*.62+np.concatenate([np.zeros(e.shape),-z3*.34*np.clip(1-far/.055,0,1)-.008*np.clip((far-.03)/.05,0,1)],-1); t=v[...,None]; return (1-t)**3*p0+3*(1-t)**2*t*p1+3*(1-t)*t*t*p2+t**3*o
 def nrm(u,v,e=1e-2): a=upper(np.add(u,.3),v)-upper(np.add(u,-.3),v); b=upper(u,np.minimum(np.add(v,e),1))-upper(u,np.maximum(np.add(v,-e),0)); n=np.cross(a,b); n/=np.maximum(np.linalg.norm(n,axis=-1,keepdims=True),1e-9); return n
 PARTS=[]   # name of material, points, faces, flat places
+TONGUE={}
 def add(mat,v,f,uv=None,hem=None): PARTS.append((mat,np.asarray(v,float),[tuple(map(int,x)) for x in f],np.asarray(uv if uv is not None else np.c_[v[:,0],v[:,1]],float),np.zeros(len(v)) if hem is None else np.asarray(hem,float)))
 def sheet(mat,us,v0,v1,nv,lift,thick,closed=False,hem=False,puff=0.):   # a piece of the upper between two lines, with its edges turned in
     us=np.asarray(us,float); nu=len(us); v0,v1=np.broadcast_to(v0,nu),np.broadcast_to(v1,nu); t=np.linspace(0,1,nv); V=v0[:,None]+(v1-v0)[:,None]*t; U=np.repeat(us[:,None],nv,1); p=upper(U,V); n=nrm(U,V); s=1. if (n[0,nv//2,:2]@(at(E_,us[0])-at(O_,us[0])[:2]))>=0 or n[:,0,2].mean()>0 else -1.
@@ -69,7 +70,7 @@ def upper_and_sole():
         for j in range(b-1): q=(I(i,j,0),I(i+1,j,0),I(i+1,j+1,0),I(i,j+1,0)); f+=[q,tuple(z+a*b for z in q[::-1])]
     for i in range(a-1): f+=[(I(i,0,1),I(i+1,0,1),I(i+1,0,0),I(i,0,0)),(I(i,b-1,0),I(i+1,b-1,0),I(i+1,b-1,1),I(i,b-1,1))]
     for j in range(b-1): f+=[(I(a-1,j,1),I(a-1,j+1,1),I(a-1,j+1,0),I(a-1,j,0)),(I(0,j,0),I(0,j+1,0),I(0,j+1,1),I(0,j,1))]
-    A,B,C=v[f[0][0]],v[f[0][1]],v[f[0][2]]; f=f if np.cross(B-A,C-A)[2]>0 else [x[::-1] for x in f]; add('leather',v,f,np.r_[np.stack([P[...,0],P[...,1]],-1).reshape(-1,2)]*1. if False else np.tile(np.stack([P[...,0],P[...,1]],-1).reshape(-1,2),(2,1)),np.tile(np.repeat(tt>.62,b),2)*1.)
+    A,B,C=v[f[0][0]],v[f[0][1]],v[f[0][2]]; f=f if np.cross(B-A,C-A)[2]>0 else [x[::-1] for x in f]; add('leather',v,f,np.r_[np.stack([P[...,0],P[...,1]],-1).reshape(-1,2)]*1. if False else np.tile(np.stack([P[...,0],P[...,1]],-1).reshape(-1,2),(2,1)),np.tile(np.repeat(tt>.62,b),2)*1.); x=np.clip((tt-.48)/.20,0,1); TONGUE[len(PARTS)-1]=np.tile(np.repeat(x*x*(3-2*x),b),2)   # how freely each row of the tongue moves with the shin
     # eyelets and laces
     ui=un(4.05,6.95,6); uo=un(11.95,9.05,6); ey=[]
     for us in(ui,uo):
@@ -115,7 +116,7 @@ def mesh(name):
     V,Fa,UV,mi,hem=[],[],[],[],[]; mats=sorted({p[0] for p in PARTS}); n=0
     for m,v,f,uv,h in PARTS: V.append(home(v)); Fa+=[tuple(i+n for i in x) for x in f]; UV.append(uv); mi+=[mats.index(m)]*len(f); hem.append(h); n+=len(v)
     V,UV,hem=np.concatenate(V),np.concatenate(UV),np.concatenate(hem); me=bpy.data.meshes.new(name); me.from_pydata(V.tolist(),[],Fa); u=me.uv_layers.new(name='UVMap'); ix=np.empty(len(me.loops),int); me.loops.foreach_get('vertex_index',ix); u.data.foreach_set('uv',UV[ix].ravel().astype('f')); me.polygons.foreach_set('material_index',mi); me.polygons.foreach_set('use_smooth',[True]*len(Fa))
-    for k,dm,val in(('hem','POINT',hem),('deep','POINT',(V[:,2]-Z0<.052)*1.),('face','FACE',np.ones(len(Fa)))): a=me.attributes.new(k,'FLOAT',dm); a.data.foreach_set('value',val.astype('f'))
+    for k,dm,val in(('hem','POINT',hem),('deep','POINT',(V[:,2]-Z0<.052)*1.),('face','FACE',np.ones(len(Fa))),('tongue','POINT',np.concatenate([TONGUE.get(i,np.zeros(len(p[1]))) for i,p in enumerate(PARTS)]))): a=me.attributes.new(k,'FLOAT',dm); a.data.foreach_set('value',val.astype('f'))
     return me,mats
 
 def shape(name):
