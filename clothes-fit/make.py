@@ -170,15 +170,29 @@ def covered(name='Covered'):
     hm=t.node('GeometryNodeSampleNearestSurface',{'Mesh':face,'Sample Position':ray.outputs['Hit Position']},None,data_type='FLOAT_VECTOR'); t.put(t.attr('home'),next(s for s in hm.inputs if s.name=='Value' and s.enabled)); there=next(s for s in hm.outputs if s.name=='Value' and s.enabled); rest=t.scale(t.attr('rest'),.001); none=q.math('LESS_THAN',X(q,t.v('LENGTH',rest)),1e-6)
     here=t.add(rest,t.scale(t.attr('home'),none.s)); far=q.math('GREATER_THAN',X(q,t.v('DISTANCE',here,there)),.08)*q.math('GREATER_THAN',X(q,t.v('LENGTH',there)),1e-6)*q.math('GREATER_THAN',X(q,t.v('LENGTH',here)),1e-6); loose=(X(q,hit)*(1.-far)*q.math('GREATER_THAN',X(q,ray.outputs['Hit Distance'])-X(q,t['Depth']),-.015)*q.math('LESS_THAN',X(q,ray.outputs['Hit Distance'])-X(q,t['Depth']),.035)).s; hit=t.pick(firm,loose,hit)   # cloth further off than this can't be poked through, so there's nothing to hide; nor is skin that stands well outside the cloth, such as an elbow bent over the edge of a sleeve
     edge=t.node('GeometryNodeSeparateGeometry',{'Geometry':g,'Selection':t.m('GREATER_THAN',t.attr('hem','FLOAT'),.95)},domain='POINT'); near=t.node('GeometryNodeProximity',{0:edge,'Sample Position':P()},None,target_element='POINTS').outputs['Distance']
-    edge=t.move(edge,t.attr('home')); near=q.least(X(q,near),X(q,t.node('GeometryNodeProximity',{0:edge,'Sample Position':here},None,target_element='POINTS').outputs['Distance'])).s   # on the standard body too, because a bent elbow leaves the edge of its sleeve
-    inn=t.node('GeometryNodeSetPosition',{'Geometry':t['Geometry'],'Offset':t.scale(t.node('GeometryNodeInputNormal'),(X(q,hit)*-.014).s)}); hid=t.node('GeometryNodeStoreNamedAttribute',{'Geometry':t['Geometry'],'Name':'hid','Value':(X(q,hit)*q.math('GREATER_THAN',X(q,near),X(q,t['Margin']))).s},data_type='FLOAT',domain='POINT'); inn=t.node('GeometryNodeSetPosition',{'Geometry':hid,'Offset':t.scale(t.node('GeometryNodeInputNormal'),(X(q,hit)*-.014).s)})
+    # skin that stands outside the cloth, where the garment covers it on the standard body: the fold of an armpit under a raised arm. The cloth is then found inwards from the skin. Skin inside an open sleeve has the cloth outside it, so it stays
+    soft=lambda g: t.pick(firm,g,None,'GEOMETRY'); back_in=t.node('GeometryNodeRaycast',{'Target Geometry':face,'Source Position':P(),'Ray Direction':t.scale(nr,-1.),'Ray Length':.09},None); out=X(q,back_in.outputs['Is Hit'])*q.math('GREATER_THAN',X(q,t.v('DOT_PRODUCT',nr,back_in.outputs['Hit Normal'])),0.)
+    at_home=X(q,t.node('GeometryNodeProximity',{0:t.move(soft(face),t.attr('home')),'Sample Position':here},None,target_element='FACES').outputs['Distance'])
+    proud=out*q.math('LESS_THAN',at_home,.07)*(1.-X(q,firm))*q.math('GREATER_THAN',X(q,t.v('LENGTH',here)),1e-6)
+    edge=t.move(edge,t.attr('home')); at_edge=X(q,t.node('GeometryNodeProximity',{0:edge,'Sample Position':here},None,target_element='POINTS').outputs['Distance']); proud=proud*q.math('GREATER_THAN',at_edge,at_home*2.)   # a bare arm beyond its sleeve is as near to the edge as to the cloth
+    near=q.least(X(q,near),at_edge).s   # on the standard body too, because a bent elbow leaves the edge of its sleeve
+    hid=t.node('GeometryNodeStoreNamedAttribute',{'Geometry':t['Geometry'],'Name':'hid','Value':q.most(X(q,hit)*q.math('GREATER_THAN',X(q,near),X(q,t['Margin'])),proud*q.math('GREATER_THAN',X(q,near),q.least(X(q,t['Margin']),.05))).s},data_type='FLOAT',domain='POINT'); inn=t.node('GeometryNodeSetPosition',{'Geometry':hid,'Offset':t.scale(t.node('GeometryNodeInputNormal'),(X(q,hit)*-.014).s)})
     back=t.node('GeometryNodeRaycast',{'Target Geometry':face,'Source Position':P(),'Ray Direction':t.scale(nr,-1.),'Ray Length':.014},None); press=X(q,t.m('MULTIPLY',back.outputs['Is Hit'],t.m('GREATER_THAN',t.v('DOT_PRODUCT',nr,back.outputs['Hit Normal']),.2)))*X(q,firm)
-    move=X(q,hit)*.014*q.ramp(X(q,ray.outputs['Hit Distance'])-X(q,t['Depth']),.03,.015); move=q.most(move,press*(X(q,back.outputs['Hit Distance'])+.003)); inn=t.node('GeometryNodeSetPosition',{'Geometry':hid,'Offset':t.scale(t.node('GeometryNodeInputNormal'),(move*-1.).s)})   # a firm edge presses in what stands outside it
+    move=X(q,hit)*.014*q.ramp(X(q,ray.outputs['Hit Distance'])-X(q,t['Depth']),.03,.015)*q.most(X(q,firm),q.ramp(X(q,near),.004,.04)); move=q.most(move,press*(X(q,back.outputs['Hit Distance'])+.003)); inn=t.node('GeometryNodeSetPosition',{'Geometry':hid,'Offset':t.scale(t.node('GeometryNodeInputNormal'),(move*-1.).s)})   # a firm edge presses in what stands outside it
     return t.done(t.node('GeometryNodeDeleteGeometry',{'Geometry':inn,'Selection':t.m('GREATER_THAN',t.attr('hid','FLOAT'),.5)},domain='POINT'))
 
 def together(name='Together'):
     """Joins up to three pieces, so that the next layer has one thing to go over."""
     t=nodes.Tree(name); K=('First','Second','Third'); [t.setting(k,'Object') for k in K]; j=t.g.nodes.new('GeometryNodeJoinGeometry'); [t.g.links.new(t.node('GeometryNodeObjectInfo',{'Object':t[k]},None,transform_space='RELATIVE').outputs['Geometry'],j.inputs[0]) for k in K]; return t.done(t.node('GeometryNodeSetShadeSmooth',{'Geometry':j.outputs[0]}))
+
+
+KINDS = 8
+def materials(name='Materials'):
+    """Gives each part of a model its own material, in the order of the model's material slots. Set as many as the model has."""
+    t=nodes.Tree(name); q=Sums(t.g); [t.setting(f'Material {i+1}','Material') for i in range(KINDS)]
+    g=t.node('GeometryNodeStoreNamedAttribute',{'Geometry':t['Geometry'],'Name':'kind','Value':t.node('GeometryNodeInputMaterialIndex')},data_type='INT',domain='FACE')   # kept first, because the slots change as materials are set
+    for i in range(KINDS): g=t.node('GeometryNodeSetMaterial',{'Geometry':g,'Selection':t.m('COMPARE',t.attr('kind','INT'),float(i),.5),'Material':t[f'Material {i+1}']})
+    return t.done(t.node('GeometryNodeRemoveAttribute',{'Geometry':g,'Name':'kind'}))
 
 
 ABOUT = {   # what each setting does, for everyone who opens the file
@@ -187,6 +201,7 @@ ABOUT = {   # what each setting does, for everyone who opens the file
     'Floor': '1 keeps the cloth above the floor', 'Sole height': 'How thick the soles are that the wearer stands on', 'Stiffness': 'How much the whole garment resists folding', 'Crease stiffness': 'How much small creases are smoothed', 'Creases': 'How much spare cloth there is for small creases', 'Collar hold': 'How firmly a collar stays round the neck',
     'Arm push': 'How much an arm or hand pushes the cloth in', 'Rounds': 'How long the whole garment takes to settle', 'Crease rounds': 'How long the creases take to settle', 'Ease': 'How much of the last frame is kept. 0 is off, for stills', 'Fineness': 'How finely the cloth is divided. 2 is for close-ups',
     'Thickness': 'How thick it is', 'Lift': 'How far it stands off the garment', 'Stitch length': 'From the start of one stitch to the next', 'Material': 'What it is made of', 'Margin': 'How much skin is kept inside the edges of the garment', 'Depth': 'How far under the skin to start looking for the garment', 'Snug': 'For firm things such as shoes: hides what lies this close inside them. 0 is for cloth',
+    **{f'Material {i+1}': f'For the parts in material slot {i+1}' for i in range(KINDS)},
     'Right': '1 makes the right shoe', 'First': 'A piece to join', 'Second': 'A piece to join', 'Third': 'A piece to join'}
 LENGTHS = ('Gap', 'Sole height', 'Thickness', 'Lift', 'Stitch length', 'Margin', 'Depth', 'Snug', 'Fall')
 
@@ -201,4 +216,4 @@ def described(g):
 
 def build():
     offer('Puts a soft garment on someone and lets it hang', described(wear())); offer('For animation: folds slide from one frame to the next', described(steady())); offer('Gives settled cloth its thickness, edges and seams', described(finish())); offer('Stitching that follows a garment', described(on_cloth('Stitching', True))); offer('Pockets, loops and buttons that lie on a garment', described(on_cloth('Patches', False)))
-    offer('Takes away the skin that a garment hides', described(covered())); offer('Seats a firm shoe on a foot', described(on_foot())); offer('Joins pieces for the next layer to go over', described(together()))
+    offer('Takes away the skin that a garment hides', described(covered())); offer('Seats a firm shoe on a foot', described(on_foot())); offer('Joins pieces for the next layer to go over', described(together())); offer('Gives each part of a model its own material', described(materials()))

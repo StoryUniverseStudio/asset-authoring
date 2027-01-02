@@ -106,8 +106,13 @@ def follow(middle):   # moves any piece with the skin nearest to it
     return t.done(t.move(t.pick(t['Skin'], g, said, 'GEOMETRY'), N('FunctionNodeTransformPoint', (moved, back))))
 
 
-def raise_by_sole():   # Body motion has stored how far the floor is, and shoes put the figure that much higher
-    t, q, N = group('Raise by the sole'); t.setting('Sole height', 'Float', 0., 0, .2, tip='How thick the soles are'); return t.done(store(t, t['Geometry'], 'floor', t.add(t.attr('floor'), t.xyz(0., 0., t['Sole height'])), 'FLOAT_VECTOR'))
+def raise_by_sole():   # Body motion has put the lowest skin on the floor. In shoes, the lowest corner of the soles goes there instead, or a bare knee if that is lower
+    t, q, N = group('Raise by the sole'); t.setting('Sole height', 'Float', 0., 0, .2, tip='How thick the soles are'); P = lambda: N('GeometryNodeInputPosition'); V = 'FLOAT_VECTOR'; A = lambda n, k='FLOAT': t.attr(n, k); thick = X(q, t['Sole height'])
+    def least(v): s = t.node('GeometryNodeAttributeStatistic', {'Geometry': t['Geometry']}, None, data_type='FLOAT', domain='POINT'); on = lambda ss, n: next(x for x in ss if x.name == n and x.enabled); t.put(v.s, on(s.inputs, 'Attribute')); return X(q, on(s.outputs, 'Min'))
+    r, v, e, w = unit(t, q, X(q, A('m qw')), A('m qv', V), X(q, A('m dw')), A('m dv', V)); z = lambda p: q.split(p)[2]; here = z(t.add(spin(t, r, v, P()), slide(t, r, v, e, w), A('m plain', V)))
+    nx, ny, _ = q.split(N('GeometryNodeInputNormal')); under = q.math('LESS_THAN', z(P()) - least(z(P())), .02); out = t.scale(t.v('NORMALIZE', t.xyz(nx.s, ny.s, 0.)), (q.least(thick, .018)).s)   # how far a sole reaches past the rounded edge of a foot
+    lift = least(here) - least(here + z(spin(t, r, v, t.add(out, t.xyz(0., 0., (thick * -1.).s)))) * under); lift = t.pick(t.m('GREATER_THAN', t['Sole height'], 0.), 0., lift.s)
+    return t.done(store(t, t['Geometry'], 'floor', t.add(t.attr('floor'), t.xyz(0., 0., lift)), 'FLOAT_VECTOR'))
 
 
 def room_for_cloth():   # a slightly thicker lap for hands to rest on, wherever the legs are
