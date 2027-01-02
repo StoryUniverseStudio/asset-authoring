@@ -38,6 +38,7 @@ It has no command line, no saving and no file paths. `build.py` does all of that
 ## Things to know
 
 - `human` isn't an asset. It holds what the parts of a person share, and its [README](human/README.md) says what to download first. The other shared files don't use it.
+- `clothes` isn't an asset either. It holds what the clothes share, and its [README](clothes/README.md) says how to make a garment.
 - If a long run of nodes repeats, build it with `Nodes.apart(name, count, make)`. It puts the run in its own inner group, because Blender rechecks a whole group each time a link is added. The backpack body went from over two minutes to 12 seconds.
 - `PlainNodes` in `shapes.py` is for our first models. It repeats sums that `Nodes` only does once. Use `Nodes` for anything new.
 - Blender 5.3 sets modifier inputs with `modifier.properties.inputs`. `setin` in `shapes.py` does this by name.

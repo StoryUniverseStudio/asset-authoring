@@ -53,6 +53,7 @@ def wear(name='Wear'):
     part=lambda sel:N('GeometryNodeSeparateGeometry',{'Geometry':soft,'Selection':sel.s},domain='POINT'); trunk,arms,only=part(1.-arm),part(q.most(arm,near_arm)),part(arm)
     def touch(mesh,gap): c=near(mesh,P(),P()); n=v('NORMALIZE',near(mesh,Nor(),P())); hi=X(q,v('DOT_PRODUCT',v('SUBTRACT',P(),c),n)); far=X(q,v('DISTANCE',P(),c)); return n,q.most(gap-hi,0.)*q.ramp(q.abs(hi)/q.most(far,1e-5),.3,.7)
     under=get('Worn over'); close=t.node('GeometryNodeProximity',{0:g,'Sample Position':P()},None,target_element='FACES').outputs['Distance']; under=N('GeometryNodeSeparateGeometry',{'Geometry':under,'Selection':q.math('LESS_THAN',X(q,close),.08).s},domain='POINT')
+    band=t.node('GeometryNodeProximity',{0:N('GeometryNodeSeparateGeometry',{'Geometry':get('Worn over'),'Selection':t.m('GREATER_THAN',t.attr('held','FLOAT'),.5)},domain='POINT'),'Sample Position':P()},None,target_element='POINTS'); step=q.ramp(X(q,band.outputs['Distance']),.09,.0)*X(q,band.outputs['Is Valid'])*(1.-F('sleeve')); g=store(g,'step',step*step*(3.-step*2.),'FLOAT')   # a waistband beneath stands out from the skin, and the cloth slopes out to it
     def settle(g,rounds,stiff,fall,squash,full=0.):
         g=store(g,'long',span('home')*(1.+(F('grow p')-1.)*S('Fits the wearer'))*S('Looseness')*(1.+full*(1.-F('held'))),'FLOAT','EDGE')
         for k in range(SLOTS):   # each point remembers its neighbours and how far off they should be
@@ -70,7 +71,7 @@ def wear(name='Wear'):
         # cloth lies between the skin and the inner face of an arm or hand. Measured from the skin outwards, so there is only ever one answer
         sk=near(trunk,P(),P()); n0=v('NORMALIZE',near(trunk,Nor(),P())); ray=N('GeometryNodeRaycast',{'Target Geometry':only,'Source Position':sk,'Ray Direction':n0,'Ray Length':.15},None); inner=X(q,ray.outputs['Hit Distance'])*q.math('LESS_THAN',X(q,v('DOT_PRODUCT',n0,ray.outputs['Hit Normal'])),0.); high=X(q,v('DOT_PRODUCT',v('SUBTRACT',P(),sk),n0))
         p0=q.most(high-q.most(inner-S('Gap'),.004),0.)*X(q,ray.outputs['Is Hit']); g=t.move(g,t.add(P(),t.scale(n0,(q.least(p0,.004)*S('Arm push')*-1.*(1.-F('sleeve'))*q.ramp(q.split(t.attr('home'))[2],-.38,-.46)).s)))
-        (n1,p1),(n2,p2)=touch(trunk,S('Gap')),touch(arms,S('Gap')); k=F('sleeve'); both=t.scale(t.add(t.scale(n1,(p1*q.least((1.-k)*2.,1.)).s),t.scale(n2,(p2*q.least(k*2.,1.)).s)),(1.-F('pit')*.3).s); hit=q.math('GREATER_THAN',X(q,v('LENGTH',both)),0.); n=v('NORMALIZE',both); new=t.add(P(),both); mv=v('SUBTRACT',new,t.attr('was')); side=v('SUBTRACT',mv,t.scale(n,v('DOT_PRODUCT',mv,n))); g=t.move(g,v('SUBTRACT',new,t.scale(side,(hit*S('Grip')).s)))
+        (n1,p1),(n2,p2)=touch(trunk,S('Gap')+F('step')*.009),touch(arms,S('Gap')); k=F('sleeve'); both=t.scale(t.add(t.scale(n1,(p1*q.least((1.-k)*2.,1.)).s),t.scale(n2,(p2*q.least(k*2.,1.)).s)),(1.-F('pit')*.3).s); hit=q.math('GREATER_THAN',X(q,v('LENGTH',both)),0.); n=v('NORMALIZE',both); new=t.add(P(),both); mv=v('SUBTRACT',new,t.attr('was')); side=v('SUBTRACT',mv,t.scale(n,v('DOT_PRODUCT',mv,n))); g=t.move(g,v('SUBTRACT',new,t.scale(side,(hit*S('Grip')).s)))
         # over what's worn beneath. Sleeves go by the arm and lie over other sleeves, the rest goes by the trunk
         c=near(under,P(),P()); n=near(under,Nor(),P()); sl=q.math('GREATER_THAN',F('sleeve'),.5); out=v('NORMALIZE',t.add(t.scale(near(trunk,Nor(),P()),(1.-sl).s),t.scale(near(arms,Nor(),P()),sl.s))); alike=1.-q.abs(F('sleeve')-q.split(near(under,t.xyz(F('sleeve').s,0.,0.),P()))[0]); n=t.scale(n,(q.math('GREATER_THAN',X(q,v('DOT_PRODUCT',n,out)),0.)*2.-1.).s); hi=X(q,v('DOT_PRODUCT',v('SUBTRACT',P(),c),n)); far=X(q,v('DISTANCE',P(),c)); push=q.most(.005-hi,0.)*q.ramp(far,.045,.03)*q.ramp(q.abs(hi)/q.most(far,1e-5),.3,.7)*q.most(alike,0.); g=t.move(g,t.add(P(),t.scale(n,push.s)))
         g=t.move(g,t.add(P(),t.xyz(0.,0.,(q.most(low-q.split(P())[2],0.)*S('Floor')).s))); t.put(g,ro.inputs['Geometry']); g=ro.outputs['Geometry']
@@ -132,7 +133,8 @@ def finish(name='Finish'):
     """Turns the settled cloth into a garment: smooth, with fine creases where it is squashed, and thicker at the folded edges."""
     t=nodes.Tree(name); q=Sums(t.g); q.tree=t; N=lambda k,i=None,o=0,**p:t.node(k,i or {},o,**p); P=lambda:N('GeometryNodeInputPosition'); f=lambda n:X(q,t.attr(n,'FLOAT'))
     t.setting('Thickness','Float',.0009,.0001,.01); t.setting('Fineness','Int',1,0,4); t.setting('Material','Material')
-    s=N('GeometryNodeSubdivisionSurface',{'Mesh':t['Geometry'],'Level':t['Fineness']},None); s.inputs['UV Smooth'].default_value='None' ; g=s.outputs[0]
+    b=t.g.nodes.new('GeometryNodeBlurAttribute'); b.data_type='FLOAT_VECTOR'; on=lambda ss:next(x for x in ss if x.name=='Value' and x.enabled); t.put(P(),on(b.inputs)); b.inputs['Iterations'].default_value=4; t.put(((1.-q.ramp(f('hem'),.02,.5))*.7).s,b.inputs['Weight'])   # the cloth is settled on small triangles, which would show as regular bumps
+    s=N('GeometryNodeSubdivisionSurface',{'Mesh':t.move(t['Geometry'],on(b.outputs)),'Level':t['Fineness']},None); s.inputs['UV Smooth'].default_value='None' ; g=s.outputs[0]
     # seams sink in, and the cloth beside them swells a little
     sm=f('seam'); g=t.move(g,t.add(P(),t.scale(N('GeometryNodeInputNormal'),(q.ramp(sm,.72,1.)*-.0016+q.between(sm,.35,.65,.65,.8)*.0005).s)))
     g=t.move(g,t.add(P(),t.scale(N('GeometryNodeInputNormal'),(q.ramp(f('double'),.5,.62)*.0009).s)))
@@ -179,6 +181,24 @@ def together(name='Together'):
     t=nodes.Tree(name); K=('First','Second','Third'); [t.setting(k,'Object') for k in K]; j=t.g.nodes.new('GeometryNodeJoinGeometry'); [t.g.links.new(t.node('GeometryNodeObjectInfo',{'Object':t[k]},None,transform_space='RELATIVE').outputs['Geometry'],j.inputs[0]) for k in K]; return t.done(t.node('GeometryNodeSetShadeSmooth',{'Geometry':j.outputs[0]}))
 
 
+ABOUT = {   # what each setting does, for everyone who opens the file
+    'Body': 'The posed body, which the garment goes on', 'Unbent body': 'The same body before it is posed, with its points in the same order', 'Worn over': 'What is already on. Leave it empty for the first layer', 'Garment': 'The garment this goes with',
+    'Fits the wearer': '1 makes it to measure. 0 keeps its own size', 'Looseness': 'How much bigger the cloth is than its pattern', 'Fall': 'How far the cloth falls in each round', 'Gap': 'How far the cloth stays off the skin', 'Grip': 'How much the cloth holds on to what it rests on', 'Squash': 'How much the cloth resists being squashed',
+    'Floor': '1 keeps the cloth above the floor', 'Sole height': 'How thick the soles are that the wearer stands on', 'Stiffness': 'How much the whole garment resists folding', 'Crease stiffness': 'How much small creases are smoothed', 'Creases': 'How much spare cloth there is for small creases', 'Collar hold': 'How firmly a collar stays round the neck',
+    'Arm push': 'How much an arm or hand pushes the cloth in', 'Rounds': 'How long the whole garment takes to settle', 'Crease rounds': 'How long the creases take to settle', 'Ease': 'How much of the last frame is kept. 0 is off, for stills', 'Fineness': 'How finely the cloth is divided. 2 is for close-ups',
+    'Thickness': 'How thick it is', 'Lift': 'How far it stands off the garment', 'Stitch length': 'From the start of one stitch to the next', 'Material': 'What it is made of', 'Margin': 'How much skin is kept inside the edges of the garment', 'Depth': 'How far under the skin to start looking for the garment', 'Snug': 'For firm things such as shoes: hides what lies this close inside them. 0 is for cloth',
+    'Right': '1 makes the right shoe', 'First': 'A piece to join', 'Second': 'A piece to join', 'Third': 'A piece to join'}
+LENGTHS = ('Gap', 'Sole height', 'Thickness', 'Lift', 'Stitch length', 'Margin', 'Depth', 'Snug', 'Fall')
+
+
+def described(g):
+    for s in g.interface.items_tree:
+        if s.item_type == 'SOCKET' and s.in_out == 'INPUT' and s.name in ABOUT:
+            s.description = s.description or ABOUT[s.name]
+            if s.name in LENGTHS: s.subtype = 'DISTANCE'
+    return g
+
+
 def build():
-    offer('Puts a soft garment on someone and lets it hang', wear()); offer('For animation: folds slide from one frame to the next', steady()); offer('Gives settled cloth its thickness, edges and seams', finish()); offer('Stitching that follows a garment', on_cloth('Stitching', True)); offer('Pockets, loops and buttons that lie on a garment', on_cloth('Patches', False))
-    offer('Takes away the skin that a garment hides', covered()); offer('Seats a firm shoe on a foot', on_foot()); offer('Joins pieces for the next layer to go over', together())
+    offer('Puts a soft garment on someone and lets it hang', described(wear())); offer('For animation: folds slide from one frame to the next', described(steady())); offer('Gives settled cloth its thickness, edges and seams', described(finish())); offer('Stitching that follows a garment', described(on_cloth('Stitching', True))); offer('Pockets, loops and buttons that lie on a garment', described(on_cloth('Patches', False)))
+    offer('Takes away the skin that a garment hides', described(covered())); offer('Seats a firm shoe on a foot', described(on_foot())); offer('Joins pieces for the next layer to go over', described(together()))

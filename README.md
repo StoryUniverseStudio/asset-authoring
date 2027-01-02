@@ -29,6 +29,7 @@ This writes `mug/Mug.blend`. `--library` is the folder where the repositories si
 | `shades.py` | Short names for making materials |
 | `library.py` | Links things from the other repositories |
 | `human/` | What the parts of a person share. [Read this first](human/README.md) to build one |
+| `clothes/` | What the clothes share, and [how to make a garment](clothes/README.md) |
 | `<asset>/make.py` | One design. The folder has the same name as the asset's repository |
 
 `leather-tooled` and `survey-map` also have scripts that draw their pictures.
@@ -67,6 +68,7 @@ This was made with AI assistance, using **Claude Opus 5.6** by [Anthropic](https
 
 ## Versions
 
+- **1.18.0:** added the scripts for Clothes fit, T-shirt, Trousers and Trainers, with what they share in `clothes`. Cotton fabric has five fabrics for clothes, and Human rig has Raise by the sole and Room for cloth. What was there before comes out the same
 - **1.17.0:** `build.py` stops if a part's settings would change number, which mixes up the saved settings of files that link to it. The readme says how to add a setting safely
 - **1.16.0:** Loose hair can be tucked behind the ears and the shoulders
 - **1.15.0:** Loose hair can rest on a collection of other things, such as a desk
