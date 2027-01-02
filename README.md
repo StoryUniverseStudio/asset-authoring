@@ -68,6 +68,7 @@ This was made with AI assistance, using **Claude Opus 5.6** by [Anthropic](https
 
 ## Versions
 
+- **1.20.0:** added the script for Human walk, the first animation. Everything else is the same
 - **1.19.0:** Clothes fit hides skin better at the armpit and collar and has a Materials group, and Human rig stands shoes on the lowest corner of their soles
 - **1.18.0:** added the scripts for Clothes fit, T-shirt, Trousers and Trainers, with what they share in `clothes`. Cotton fabric has five fabrics for clothes, and Human rig has Raise by the sole and Room for cloth. What was there before comes out the same
 - **1.17.0:** `build.py` stops if a part's settings would change number, which mixes up the saved settings of files that link to it. The readme says how to add a setting safely
