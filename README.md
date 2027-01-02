@@ -68,6 +68,7 @@ This was made with AI assistance, using **Claude Opus 5.6** by [Anthropic](https
 
 ## Versions
 
+- **1.21.2:** clothes worn over other clothes come to rest in Clothes fit, so they jump about far less in animation
 - **1.21.1:** Clothes fit settles cloth much faster
 - **1.21.0:** Clothes fit keeps shoes flat and follows the middle of the foot, and the tongue of Trainers rests on the shin
 - **1.20.0:** added the script for Human walk, the first animation. Everything else is the same
